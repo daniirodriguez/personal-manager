@@ -40,7 +40,7 @@ export function Dashboard() {
   })
 
   useEffect(() => {
-    fetch('http://localhost:3000/products')
+    fetch('[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products')
       .then((res) => res.json())
       .then((data) => setProducts(data))
       .catch((err) => console.error("Error al cargar dashboard:", err))
