@@ -68,7 +68,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      const url = isEditing ? `[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${item.id}` : "[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products"
+      const url = isEditing ? `https://personal-erp-backend.onrender.com/products/${item.id}` : "https://personal-erp-backend.onrender.com/products"
       const method = isEditing ? "PATCH" : "POST"
 
       const bodyData: any = {

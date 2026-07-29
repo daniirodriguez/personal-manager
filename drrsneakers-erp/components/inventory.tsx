@@ -82,7 +82,7 @@ export function Inventory() {
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
 
   const fetchProducts = () => {
-    fetch('[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products')
+    fetch('https://personal-erp-backend.onrender.com/products')
       .then((res) => res.json())
       .then((data) => setProducts(data))
       .catch((err) => console.error("Error al cargar datos:", err))
@@ -174,7 +174,7 @@ export function Inventory() {
         }
 
         try {
-          const res = await fetch('[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products', {
+          const res = await fetch('https://personal-erp-backend.onrender.com/products', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyData)
@@ -213,7 +213,7 @@ export function Inventory() {
     e.stopPropagation()
     if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return
     try {
-      const res = await fetch(`[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${id}`, { method: 'DELETE' })
+      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
     } catch (err) {
       console.error("Error al borrar:", err)
@@ -237,7 +237,7 @@ export function Inventory() {
     if (!itemToSell || !sellForm.price) return
 
     try {
-      const res = await fetch(`[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${itemToSell.id}`, {
+      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToSell.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -269,7 +269,7 @@ export function Inventory() {
   const handleConfirmEnviado = async () => {
     if (!itemToEnviado) return
     try {
-      const res = await fetch(`[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${itemToEnviado.id}`, {
+      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToEnviado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'PENDIENTE' })
@@ -296,7 +296,7 @@ export function Inventory() {
   const handleConfirmCobrado = async () => {
     if (!itemToCobrado) return
     try {
-      const res = await fetch(`[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${itemToCobrado.id}`, {
+      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToCobrado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'VENDIDO' })
@@ -317,7 +317,7 @@ export function Inventory() {
     e.stopPropagation()
     if (!window.confirm("¿Deshacer venta y devolver al stock?")) return
     try {
-      const res = await fetch(`[https://personal-erp-backend.onrender.com](https://personal-erp-backend.onrender.com)/products/${id}`, {
+      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'DISPONIBLE', sellPrice: null, sellPlatform: null, sellDate: null })
