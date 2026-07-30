@@ -304,12 +304,13 @@ export function Dashboard() {
               <BarChart data={dynamicChartData} barSize={32}>
                 <CartesianGrid vertical={false} stroke="var(--color-border)" strokeDasharray="3 3" opacity={0.5} />
                 {/* Aquí hemos enlazado nuestra etiqueta personalizada */}
+                {/* Hemos añadido height={60} y quitado el dy={10} */}
                 <XAxis 
                   dataKey="month" 
                   axisLine={false} 
                   tickLine={false} 
                   tick={<CustomXAxisTick data={dynamicChartData} />} 
-                  dy={10} 
+                  height={60}
                 />
                 <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-muted-foreground)" }} tickFormatter={(v) => `${v} €`} dx={-10} />
                 {/* La línea del ChartTooltip que abría el recuadro negro ha sido eliminada */}
