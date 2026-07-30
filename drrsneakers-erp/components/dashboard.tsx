@@ -162,9 +162,9 @@ export function Dashboard() {
   const kpis = [
     { title: "Capital en Stock", value: fmt(capitalEnStock), icon: Wallet, sub: "Histórico: Coste sin vender" },
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
-    { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Rango: Envíos por cobrar" },
-    { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: "Rango: Ganancia neta" },
-    { title: "ROI Medio", value: `${roiMedio.toFixed(1)}%`, icon: Percent, sub: "Rango: Retorno medio" },
+    { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
+    { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: "Ganancia neta" },
+    { title: "ROI Medio", value: `${roiMedio.toFixed(1)}%`, icon: Percent, sub: "Retorno medio" },
   ]
 
   const movementsData = [...filteredProducts].sort((a, b) => {
