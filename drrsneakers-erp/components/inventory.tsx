@@ -2,6 +2,7 @@
 "use client"
 
 import { useState, useEffect, useMemo, useRef } from "react"
+import { createClient } from '@supabase/supabase-js'
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -36,8 +37,7 @@ import {
   CheckCircle2,
   Upload,
   FileText, 
-  X,
-  LogOut
+  X
 } from "lucide-react"
 import {
   Tooltip,
@@ -45,6 +45,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+
+const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
+const supabaseAnonKey = 'sb_publishable_...'
+const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 function fmt(n: number | null) {
   if (n == null) return "—"
@@ -58,8 +62,8 @@ function fmt(n: number | null) {
 
 const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO"]
 
-// AHORA RECIBE EL ROL Y LA FUNCIÓN DE CERRAR SESIÓN DESDE app/page.tsx
-export function Inventory({ userRole, onLogout }: { userRole: string, onLogout: () => void }) {
+export function Inventory() {
+  const [userRole, setUserRole] = useState<string>('guest')
   const [products, setProducts] = useState<any[]>([])
   const [search, setSearch] = useState("")
   const [dateFrom, setDateFrom] = useState("")
@@ -70,32 +74,21 @@ export function Inventory({ userRole, onLogout }: { userRole: string, onLogout: 
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
-  const [sellForm, setSellForm] = useState({
-    price: "",
-    platform: "",
-    date: new Date().toISOString().split("T")[0],
-  })
-
+  const [sellForm, setSellForm] = useState({ price: "", platform: "", date: new Date().toISOString().split("T")[0] })
   const [enviadoModalOpen, setEnviadoModalOpen] = useState(false)
   const [itemToEnviado, setItemToEnviado] = useState<any | null>(null)
-
   const [cobradoModalOpen, setCobradoModalOpen] = useState(false)
   const [itemToCobrado, setItemToCobrado] = useState<any | null>(null)
-
   const [importModalOpen, setImportModalOpen] = useState(false)
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
-
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
     fetch('https://personal-erp-backend.onrender.com/products')
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) {
-          setProducts(data)
-        } else {
-          setProducts([])
-        }
+        if (Array.isArray(data)) setProducts(data)
+        else setProducts([])
       })
       .catch((err) => {
         console.error("Error al cargar datos:", err)
@@ -105,6 +98,19 @@ export function Inventory({ userRole, onLogout }: { userRole: string, onLogout: 
 
   useEffect(() => {
     fetchProducts()
+    
+    // Obtenemos el rol una sola vez al cargar el inventario
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      }
+    })
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserRole(session?.user?.app_metadata?.role || 'guest')
+    })
+
+    return () => subscription.unsubscribe()
   }, [])
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -377,15 +383,6 @@ export function Inventory({ userRole, onLogout }: { userRole: string, onLogout: 
               {filtered.length} artículos encontrados {userRole === 'guest' ? "(Modo Invitado - Solo Lectura)" : "(Modo Admin)"}
             </p>
           </div>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={onLogout} 
-            className="gap-2 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <LogOut className="size-3.5" />
-            Cerrar sesión
-          </Button>
         </div>
 
         {/* Toolbar */}
@@ -535,7 +532,7 @@ export function Inventory({ userRole, onLogout }: { userRole: string, onLogout: 
           </ScrollArea>
         </div>
 
-        {/* AQUÍ SE PASA EL ROL A LA FICHA LATERAL (ITEMSHEET) */}
+        {/* AQUÍ LE PASAMOS EL userRole DIRECTAMENTE A LA FICHA LATERAL */}
         <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} userRole={userRole} />
 
         {/* MODALES FLOTANTES */}
