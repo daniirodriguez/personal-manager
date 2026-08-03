@@ -13,7 +13,7 @@ import { ChartConfig, ChartContainer } from "@/components/ui/chart"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts"
-import { Wallet, ArrowUpCircle, ArrowDownCircle, TrendingUp, Percent } from "lucide-react"
+import { Wallet, ArrowUpCircle, ArrowDownCircle, TrendingUp, Percent, ChevronLeft, ChevronRight } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -72,6 +72,31 @@ export function Dashboard() {
       .catch((err) => console.error("Error al cargar dashboard:", err))
   }, [])
 
+  // --- ESTADOS Y LÓGICA PARA NAVEGAR POR EL GRÁFICO ---
+  const [chartEndDate, setChartEndDate] = useState<Date>(new Date())
+
+  const handlePrevMonth = () => {
+    setChartEndDate(prev => {
+      const newDate = new Date(prev)
+      newDate.setMonth(newDate.getMonth() - 1)
+      return newDate
+    })
+  }
+
+  const handleNextMonth = () => {
+    setChartEndDate(prev => {
+      const newDate = new Date(prev)
+      newDate.setMonth(newDate.getMonth() + 1)
+      return newDate
+    })
+  }
+
+  // Calculamos el texto del periodo (ej: abril 2026 - agosto 2026)
+  const dateFormatter = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' })
+  const chartStartDate = new Date(chartEndDate.getFullYear(), chartEndDate.getMonth() - 4, 1)
+  const periodText = `${dateFormatter.format(chartStartDate)} - ${dateFormatter.format(chartEndDate)}`
+  // ----------------------------------------------------
+
   const filteredProducts = products.filter((p) => {
     if (!date?.from) return true 
     
@@ -110,7 +135,8 @@ export function Dashboard() {
   const roiMedio = costeTotalSalidas > 0 ? (beneficioHistorico / costeTotalSalidas) * 100 : 0
 
   const dynamicChartData = useMemo(() => {
-    const current = new Date() 
+    // CAMBIO: Ahora usa chartEndDate en lugar de new Date()
+    const current = chartEndDate 
     const currentYear = current.getFullYear()
     const currentMonth = current.getMonth()
     
@@ -144,7 +170,8 @@ export function Dashboard() {
       month: b.label.charAt(0).toUpperCase() + b.label.slice(1),
       profit: b.profit
     }))
-  }, [products])
+  // CAMBIO: Añadimos chartEndDate al array de dependencias al final
+  }, [products, chartEndDate])
 
   const countStatusLifetime = (st: string) => products.filter((p) => p.status === st).length
   const countStatusFiltered = (st: string) => filteredProducts.filter((p) => p.status === st).length
@@ -295,9 +322,33 @@ export function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="lg:col-span-2 border border-border/50 bg-card/40 shadow-sm rounded-xl">
+          {/* SUSTITÚYELO POR ESTO: */}
           <CardHeader className="px-6 pt-6 pb-2">
-            <CardTitle className="text-base font-semibold text-foreground">Beneficio Mensual</CardTitle>
-            <p className="text-sm text-muted-foreground">Últimos 5 meses de actividad</p>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-semibold text-foreground">Beneficio Mensual</CardTitle>
+                {/* Texto dinámico con la primera letra en minúscula */}
+                <p className="text-sm text-muted-foreground lowercase">
+                  {periodText}
+                </p>
+              </div>
+              
+              {/* Botones de navegación */}
+              <div className="flex items-center gap-1 bg-muted/30 rounded-md border border-border/50 p-1">
+                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={handlePrevMonth}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button 
+                  variant="ghost" 
+                  size="icon" 
+                  className="h-7 w-7" 
+                  onClick={handleNextMonth}
+                  disabled={chartEndDate >= new Date()} // Evita ir a meses futuros
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="px-6 pb-6">
             <ChartContainer config={barChartConfig} className="h-56 w-full mt-4">
