@@ -418,7 +418,7 @@ export function Dashboard() {
             <TableHeader className="bg-transparent hover:bg-transparent border-t border-border/50">
               <TableRow className="border-border/50 hover:bg-transparent">
                 <TableHead className="w-[45%] text-xs font-bold text-foreground px-6">Artículo</TableHead>
-                <TableHead className="text-xs font-bold text-foreground">Tipo</TableHead>
+                <TableHead className="text-xs font-bold text-foreground">Estado</TableHead>
                 <TableHead className="text-xs font-bold text-foreground">Fecha</TableHead>
                 <TableHead className="text-xs font-bold text-foreground text-right px-6">Importe</TableHead>
               </TableRow>
