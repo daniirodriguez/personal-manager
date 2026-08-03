@@ -1,14 +1,51 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Sidebar } from "@/components/sidebar"
+import { Dashboard } from "@/components/dashboard"
 import { Inventory } from "@/components/inventory"
+import { SettingsView } from "@/components/settings-view"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Moon, Sun } from "lucide-react"
+
+type View = "dashboard" | "inventory" | "settings"
 
 export default function Page() {
-  // El AuthGuard (en layout.tsx) ya se encarga de bloquear el acceso a intrusos.
-  // Si el código llega hasta aquí, es que el usuario ya está verificado,
-  // así que simplemente cargamos el inventario a pantalla completa.
+  const [activeView, setActiveView] = useState<View>("dashboard")
+  const [dark, setDark] = useState(true) // Forzamos oscuro por defecto por tu diseño
+
+  useEffect(() => {
+    document.documentElement.classList.add("dark") // Añade la clase dark inicial
+  }, [])
+
+  const toggleTheme = () => {
+    const next = !dark
+    setDark(next)
+    document.documentElement.classList.toggle("dark", next)
+  }
+
   return (
-    <main className="flex flex-col h-screen p-4 md:p-6 bg-background">
-      <div className="flex-1 overflow-hidden">
-        <Inventory />
-      </div>
-    </main>
+    <div className="flex min-h-screen bg-background text-foreground">
+      <Sidebar activeView={activeView} onViewChange={setActiveView} />
+
+      {/* Main content */}
+      <main className="flex-1 ml-16 lg:ml-56 min-h-screen flex flex-col relative">
+        {/* Botón Flotante Modo Oscuro/Claro */}
+        <button 
+          onClick={toggleTheme} 
+          className="absolute top-6 right-6 lg:top-8 lg:right-8 z-10 p-2 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+        >
+          {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
+        </button>
+
+        <ScrollArea className="flex-1 h-screen">
+          <div className="p-6 lg:p-8 max-w-screen-xl mx-auto mt-2">
+            {activeView === "dashboard" && <Dashboard />}
+            {activeView === "inventory" && <Inventory />}
+            {activeView === "settings" && <SettingsView />}
+          </div>
+        </ScrollArea>
+      </main>
+    </div>
   )
 }
