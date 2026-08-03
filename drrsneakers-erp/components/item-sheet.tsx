@@ -13,7 +13,6 @@ const supabaseUrl = 'sb_publishable_...'
 const supabaseAnonKey = 'sb_secret_ELIMINADA'
 const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
-
 export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   const isEditing = !!item?.id
 
@@ -33,6 +32,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
     sellPrice: "",
   })
 
+  // Declaramos los estados de la factura SOLO UNA VEZ aquí
   const [facturaFile, setFacturaFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
 
@@ -53,6 +53,8 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
       })
+      // Limpiamos el archivo al editar otro producto
+      setFacturaFile(null) 
     } else {
       // Reset para nuevo artículo
       setFormData({
@@ -70,11 +72,9 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         sellDate: new Date().toISOString().split("T")[0],
         sellPrice: "",
       })
+      setFacturaFile(null)
     }
   }, [item, open])
-
-  const [facturaFile, setFacturaFile] = useState<File | null>(null)
-  const [uploading, setUploading] = useState(false)
 
   const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
 
@@ -87,11 +87,10 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
       let finalFacturaUrl = item?.facturaUrl || null
 
       if (facturaFile) {
-        // Generamos un nombre único (ej: 169123456789-abcde.pdf)
         const fileExt = facturaFile.name.split('.').pop()
         const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
         
-        const { data, error } = await supabase.storage
+        const { error } = await supabase.storage
           .from('invoices')
           .upload(fileName, facturaFile)
 
@@ -101,7 +100,6 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
           return
         }
 
-        // 2. OBTENER LA URL PÚBLICA
         const { data: publicUrlData } = supabase.storage
           .from('invoices')
           .getPublicUrl(fileName)
@@ -109,7 +107,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         finalFacturaUrl = publicUrlData.publicUrl
       }
 
-      // 3. ENVIAR TODO AL BACKEND DE NESTJS
+      // 2. ENVIAR TODO AL BACKEND DE NESTJS
       const url = isEditing ? `https://personal-erp-backend.onrender.com/products/${item.id}` : "https://personal-erp-backend.onrender.com/products"
       const method = isEditing ? "PATCH" : "POST"
 
@@ -125,7 +123,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
         isPaid: formData.isPaid,
         location: "CASA",
-        facturaUrl: finalFacturaUrl // Añadimos la URL aquí
+        facturaUrl: finalFacturaUrl 
       }
 
       if (showSellFields) {
@@ -159,7 +157,6 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
     }
   }
 
-  // Cálculos en tiempo real para el resumen financiero del panel
   const pPrice = parseFloat(formData.purchasePrice) || 0
   const eCost = parseFloat(formData.additionalPrice) || 0
   const totalCost = pPrice + eCost
@@ -291,52 +288,53 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
                 />
               </div>
               <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1">Gastos extra (€)</label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={formData.additionalPrice}
-                    onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
-                    placeholder="0.00"
-                    className="bg-background text-foreground"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
-                <div>
-                  <span className="text-sm font-medium text-foreground block">Pagado</span>
-                  <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={formData.isPaid}
-                  onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
-                  className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
+                <label className="text-xs font-medium text-muted-foreground block mb-1">Gastos extra (€)</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={formData.additionalPrice}
+                  onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
+                  placeholder="0.00"
+                  className="bg-background text-foreground"
                 />
               </div>
             </div>
 
-            <div className="pt-2">
-            <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
-            <div className="flex items-center gap-2">
-              <Input
-                type="file"
-                accept=".pdf,image/*"
-                onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
-                className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer"
+            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
+              <div>
+                <span className="text-sm font-medium text-foreground block">Pagado</span>
+                <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={formData.isPaid}
+                onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
+                className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
               />
-              {isEditing && item?.facturaUrl && (
-                <Button 
-                  type="button"
-                  variant="outline" 
-                  size="sm"
-                  className="h-9 px-3 text-xs"
-                  onClick={() => window.open(item.facturaUrl, '_blank')}
-                >
-                  Ver actual
-                </Button>
-              )}
+            </div>
+            
+            {/* SUBIDA DE FACTURA */}
+            <div className="pt-2">
+              <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="file"
+                  accept=".pdf,image/*"
+                  onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
+                  className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer"
+                />
+                {isEditing && item?.facturaUrl && (
+                  <Button 
+                    type="button"
+                    variant="outline" 
+                    size="sm"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => window.open(item.facturaUrl, '_blank')}
+                  >
+                    Ver actual
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -413,8 +411,8 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
             >
               Cancelar
             </Button>
-            <Button type="submit" className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
-              Guardar
+            <Button type="submit" disabled={uploading} className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
+              {uploading ? "Guardando..." : "Guardar"}
             </Button>
           </div>
         </form>

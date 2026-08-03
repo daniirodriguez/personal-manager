@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo, useRef } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge" // <-- Añadida la importación del Badge
+import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -35,8 +35,8 @@ import {
   RefreshCcw,
   CheckCircle2,
   Upload,
-  FileText, // <-- Añade este
-  X // <-- Añade este para cerrar el visor
+  FileText, 
+  X 
 } from "lucide-react"
 import {
   Tooltip,
@@ -66,7 +66,6 @@ export function Inventory() {
   const [selectedItem, setSelectedItem] = useState<any | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
 
-  // Estados para los Modales Flotantes Personalizados
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
   const [sellForm, setSellForm] = useState({
@@ -84,14 +83,23 @@ export function Inventory() {
   const [importModalOpen, setImportModalOpen] = useState(false)
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
 
-  // Previsualización factura compra
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
     fetch('https://personal-erp-backend.onrender.com/products')
       .then((res) => res.json())
-      .then((data) => setProducts(data))
-      .catch((err) => console.error("Error al cargar datos:", err))
+      .then((data) => {
+        // Escudo protector: Si Render devuelve un error, no rompemos la app
+        if (Array.isArray(data)) {
+          setProducts(data)
+        } else {
+          setProducts([])
+        }
+      })
+      .catch((err) => {
+        console.error("Error al cargar datos:", err)
+        setProducts([])
+      })
   }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -105,17 +113,16 @@ export function Inventory() {
 
       const separator = text.includes(';') ? ';' : ','
       const rows = text.split('\n').map(r => r.trim()).filter(r => r)
-      rows.shift() // Quitamos cabeceras
+      rows.shift() 
 
       let success = 0
       let errors = 0
-      const type = importTypeRef.current // Miramos qué botón pulsó en el pop-up
+      const type = importTypeRef.current 
 
       for (const row of rows) {
         const cols = row.split(separator)
         if (cols.length < 9) continue
 
-        // Función reutilizable para arreglar fechas
         const parseDate = (dStr: string) => {
           let parsed = new Date().toISOString()
           try {
@@ -133,7 +140,6 @@ export function Inventory() {
 
         let bodyData: any = {}
 
-        // LÓGICA SI ELEGIMOS IMPORTAR STOCK
         if (type === 'DISPONIBLE') {
           let rawStatus = cols[4]?.trim().toUpperCase() || 'DISPONIBLE'
           if (rawStatus.startsWith('VENDID')) rawStatus = 'VENDIDO'
@@ -159,23 +165,22 @@ export function Inventory() {
             sellDate: null
           }
         } 
-        // LÓGICA SI ELEGIMOS IMPORTAR VENDIDOS (Histórico)
         else {
           bodyData = {
             name: cols[0]?.trim(),
             category: cols[1]?.trim(),
             sku: cols[2]?.trim(),
             size: cols[3]?.trim(),
-            status: 'VENDIDO', // Forzamos estado
+            status: 'VENDIDO', 
             purchaseDate: parseDate(cols[4]),
             supplier: cols[5]?.trim(),
             purchasePrice: parseFloat(cols[6]?.replace(',', '.')) || 0,
             additionalPrice: parseFloat(cols[7]?.replace(',', '.')) || 0,
-            isPaid: true, // Forzamos pagado
+            isPaid: true, 
             location: "CASA",
-            sellPrice: parseFloat(cols[8]?.replace(',', '.')) || 0, // Columna nueva
-            sellPlatform: cols[9]?.trim() || "Desconocida", // Columna nueva
-            sellDate: parseDate(cols[10]) // Columna nueva
+            sellPrice: parseFloat(cols[8]?.replace(',', '.')) || 0, 
+            sellPlatform: cols[9]?.trim() || "Desconocida", 
+            sellDate: parseDate(cols[10]) 
           }
         }
 
@@ -189,8 +194,6 @@ export function Inventory() {
           if (res.ok) success++
           else {
             errors++
-            const errData = await res.json()
-            console.error(`❌ Error de NestJS en [${bodyData.sku}]:`, errData)
           }
         } catch (err) {
           errors++
@@ -226,7 +229,6 @@ export function Inventory() {
     }
   }
 
-  // --- Modal Venta ---
   const handleOpenSellModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
     setItemToSell(item)
@@ -265,7 +267,6 @@ export function Inventory() {
     }
   }
 
-  // --- Modal Enviado ---
   const handleOpenEnviadoModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
     setItemToEnviado(item)
@@ -292,7 +293,6 @@ export function Inventory() {
     }
   }
 
-  // --- Modal Cobrado ---
   const handleOpenCobradoModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
     setItemToCobrado(item)
@@ -466,7 +466,6 @@ export function Inventory() {
           </DropdownMenu>
 
           <div className="ml-auto flex items-center gap-2">
-            {/* Input oculto para el archivo */}
             <input 
               type="file" 
               accept=".csv" 
@@ -475,7 +474,6 @@ export function Inventory() {
               onChange={handleFileUpload} 
             />
             
-            {/* Botón que acciona el input oculto */}
             <Button 
               size="sm" 
               variant="outline"
@@ -557,7 +555,6 @@ export function Inventory() {
                         <TableCell>
                           <StatusBadge status={item.status} />
                         </TableCell>
-                        {/* 👇 AQUÍ ESTÁ LA NUEVA CELDA DE PAGADO 👇 */}
                         <TableCell>
                           {item.isPaid ? (
                             <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20">
@@ -573,7 +570,7 @@ export function Inventory() {
                                 size="sm" 
                                 className="h-6 px-2 text-[10px] uppercase tracking-wider font-semibold" 
                                 onClick={(e) => {
-                                  e.stopPropagation(); // Evita que se abra el panel lateral al hacer clic en el botón
+                                  e.stopPropagation(); 
                                   marcarComoPagado(item.id);
                                 }}
                               >
@@ -582,7 +579,6 @@ export function Inventory() {
                             </div>
                           )}
                         </TableCell>
-                        {/* 👆 FIN DE LA NUEVA CELDA 👆 */}
                         <TableCell className="text-sm text-right tabular-nums text-foreground font-medium">
                           {fmt(totalCost)}
                         </TableCell>
@@ -649,7 +645,6 @@ export function Inventory() {
                                 <TooltipContent side="top" className="text-xs">Deshacer venta</TooltipContent>
                               </Tooltip>
                             )}
-                            {/* BOTÓN DE FACTURA (Solo se muestra si el artículo tiene factura) */}
                             {item.facturaUrl && (
                               <Tooltip>
                                 <TooltipTrigger
@@ -887,7 +882,6 @@ export function Inventory() {
             
             {/* Contenedor del documento */}
             <div className="flex-1 w-full max-w-5xl mx-auto p-4 md:p-8 flex items-center justify-center">
-              {/* Si es PDF se verá en el iframe, si es imagen también la carga el navegador nativamente */}
               <iframe 
                 src={invoicePreview} 
                 className="w-full h-full bg-white rounded-lg shadow-2xl"
