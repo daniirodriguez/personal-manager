@@ -5,36 +5,33 @@ import { useState, useEffect } from "react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { StatusBadge } from "@/components/status-badge"
-import { createClient } from '@supabase/supabase-js'
+import { Label } from "@/components/ui/label"
+import { FileText, ExternalLink } from "lucide-react"
 
-// Sustituye estos textos por las claves reales de tu proyecto
-const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
-const supabaseAnonKey = 'sb_publishable_...'
-const supabase = createClient(supabaseUrl, supabaseAnonKey)
-
-export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
-  const isEditing = !!item?.id
-
+export function ItemSheet({ 
+  item, 
+  open, 
+  onOpenChange, 
+  onSaved, 
+  userRole = 'admin' 
+}: { 
+  item: any, 
+  open: boolean, 
+  onOpenChange: (open: boolean) => void, 
+  onSaved: () => void, 
+  userRole?: string 
+}) {
   const [formData, setFormData] = useState({
     name: "",
     category: "",
     sku: "",
     size: "",
-    status: "DISPONIBLE",
-    purchaseDate: new Date().toISOString().split("T")[0],
     supplier: "",
     purchasePrice: "",
     additionalPrice: "",
-    isPaid: true,
-    sellPlatform: "",
-    sellDate: new Date().toISOString().split("T")[0],
-    sellPrice: "",
+    status: "DISPONIBLE",
+    isPaid: false
   })
-
-  // Declaramos los estados de la factura SOLO UNA VEZ aquí
-  const [facturaFile, setFacturaFile] = useState<File | null>(null)
-  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     if (item) {
@@ -43,377 +40,185 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         category: item.category || "",
         sku: item.sku || "",
         size: item.size || "",
-        status: item.status || "DISPONIBLE",
-        purchaseDate: item.purchaseDate ? item.purchaseDate.split("T")[0] : new Date().toISOString().split("T")[0],
         supplier: item.supplier || "",
-        purchasePrice: item.basePurchasePrice !== undefined ? String(item.basePurchasePrice) : item.purchasePrice ? String(item.purchasePrice) : "",
-        additionalPrice: item.extraCosts !== undefined ? String(item.extraCosts) : item.additionalPrice ? String(item.additionalPrice) : "",
-        isPaid: item.isPaid ?? true,
-        sellPlatform: item.salePlatform || item.sellPlatform || "",
-        sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
-        sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
+        purchasePrice: item.purchasePrice != null ? item.purchasePrice.toString() : "",
+        additionalPrice: item.additionalPrice != null ? item.additionalPrice.toString() : "",
+        status: item.status || "DISPONIBLE",
+        isPaid: !!item.isPaid
       })
-      // Limpiamos el archivo al editar otro producto
-      setFacturaFile(null) 
     } else {
-      // Reset para nuevo artículo
       setFormData({
         name: "",
         category: "",
         sku: "",
         size: "",
-        status: "DISPONIBLE",
-        purchaseDate: new Date().toISOString().split("T")[0],
         supplier: "",
         purchasePrice: "",
         additionalPrice: "",
-        isPaid: true,
-        sellPlatform: "",
-        sellDate: new Date().toISOString().split("T")[0],
-        sellPrice: "",
+        status: "DISPONIBLE",
+        isPaid: false
       })
-      setFacturaFile(null)
     }
   }, [item, open])
 
-  const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (userRole === 'guest') return
+
+    const payload = {
+      ...formData,
+      purchasePrice: parseFloat(formData.purchasePrice) || 0,
+      additionalPrice: parseFloat(formData.additionalPrice) || 0,
+    }
+
+    const url = item 
+      ? `https://personal-erp-backend.onrender.com/products/${item.id}`
+      : `https://personal-erp-backend.onrender.com/products`
+    
+    const method = item ? 'PATCH' : 'POST'
+
     try {
-      setUploading(true) 
-      
-      // 1. SUBIDA A SUPABASE (Si has seleccionado un archivo)
-      let finalFacturaUrl = item?.facturaUrl || null
-
-      if (facturaFile) {
-        const fileExt = facturaFile.name.split('.').pop()
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
-        
-        const { error } = await supabase.storage
-          .from('invoices')
-          .upload(fileName, facturaFile)
-
-        if (error) {
-          alert("Error subiendo la factura a Supabase: " + error.message)
-          setUploading(false)
-          return
-        }
-
-        const { data: publicUrlData } = supabase.storage
-          .from('invoices')
-          .getPublicUrl(fileName)
-          
-        finalFacturaUrl = publicUrlData.publicUrl
-      }
-
-      // 2. ENVIAR TODO AL BACKEND DE NESTJS
-      const url = isEditing ? `https://personal-erp-backend.onrender.com/products/${item.id}` : "https://personal-erp-backend.onrender.com/products"
-      const method = isEditing ? "PATCH" : "POST"
-
-      const bodyData: any = {
-        name: formData.name,
-        category: formData.category,
-        sku: formData.sku,
-        size: formData.size,
-        status: formData.status,
-        purchaseDate: new Date(formData.purchaseDate).toISOString(),
-        supplier: formData.supplier,
-        purchasePrice: parseFloat(formData.purchasePrice) || 0,
-        additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
-        isPaid: formData.isPaid,
-        location: "CASA",
-        facturaUrl: finalFacturaUrl 
-      }
-
-      if (showSellFields) {
-        bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
-        bodyData.sellPlatform = formData.sellPlatform || null
-        bodyData.sellDate = formData.sellDate ? new Date(formData.sellDate).toISOString() : null
-      } else {
-        bodyData.sellPrice = null
-        bodyData.sellPlatform = null
-        bodyData.sellDate = null
-      }
-
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyData),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
       })
 
       if (res.ok) {
+        onSaved()
         onOpenChange(false)
-        if (onSaved) onSaved()
       } else {
         const err = await res.json()
         alert("Error al guardar: " + JSON.stringify(err.message || err))
       }
-    } catch (err) {
-      console.error("Error de conexión:", err)
-      alert("No se pudo conectar con el servidor.")
-    } finally {
-      setUploading(false)
+    } catch (error) {
+      console.error("Error de red:", error)
     }
   }
 
-  const pPrice = parseFloat(formData.purchasePrice) || 0
-  const eCost = parseFloat(formData.additionalPrice) || 0
-  const totalCost = pPrice + eCost
-  const sPrice = parseFloat(formData.sellPrice) || 0
-  const profit = showSellFields && formData.sellPrice ? sPrice - totalCost : null
-  const roi = showSellFields && formData.sellPrice && totalCost > 0 ? (profit! / totalCost) * 100 : null
+  const isGuest = userRole === 'guest'
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:max-w-md overflow-y-auto bg-card border-l border-border text-card-foreground p-6">
-        <SheetHeader className="space-y-1 mb-6">
-          <div className="flex items-center gap-2">
-            <StatusBadge status={formData.status} />
-            <span className="text-xs font-mono text-muted-foreground">{isEditing ? item?.sku : "NUEVO"}</span>
-          </div>
-          <SheetTitle className="text-xl font-bold tracking-tight">
-            {isEditing ? formData.name || "Editar Artículo" : "Añadir Nuevo Artículo"}
-          </SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground">
-            {isEditing ? "Detalle y edición del artículo en inventario." : "Rellena los datos para registrar una nueva adquisición."}
+      <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>{item ? (isGuest ? "Detalles del Artículo" : "Editar Artículo") : "Nuevo Artículo"}</SheetTitle>
+          <SheetDescription>
+            {isGuest ? "Modo consulta (solo lectura)." : "Rellena los datos del producto en el inventario."}
           </SheetDescription>
         </SheetHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* DATOS GENERALES */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Datos Generales</h3>
-            
-            <div>
-              <label className="text-xs font-medium text-muted-foreground block mb-1">Nombre</label>
-              <Input
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-                placeholder="Ej. Nike Air Jordan 1..."
-                className="bg-background text-foreground"
+        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          <div className="space-y-1">
+            <Label className="text-xs">Nombre del artículo</Label>
+            <Input 
+              disabled={isGuest}
+              value={formData.name} 
+              onChange={(e) => setFormData({...formData, name: e.target.value})} 
+              required 
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Categoría</Label>
+              <Input 
+                disabled={isGuest}
+                value={formData.category} 
+                onChange={(e) => setFormData({...formData, category: e.target.value})} 
               />
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Categoría</label>
-                <Input
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  required
-                  placeholder="Sneakers / Streetwear"
-                  className="bg-background text-foreground"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Talla</label>
-                <Input
-                  value={formData.size}
-                  onChange={(e) => setFormData({ ...formData, size: e.target.value })}
-                  required
-                  placeholder="US 9.5 / L / OS"
-                  className="bg-background text-foreground"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">SKU</label>
-                <Input
-                  value={formData.sku}
-                  onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                  required
-                  placeholder="DZ5485-612"
-                  className="bg-background text-foreground font-mono"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Estado</label>
-                <select
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none focus:ring-1 focus:ring-ring"
-                >
-                  <option value="DISPONIBLE">DISPONIBLE</option>
-                  <option value="RESERVA">RESERVA</option>
-                  <option value="ENVIO">ENVÍO</option>
-                  <option value="PENDIENTE">PENDIENTE</option>
-                  <option value="VENDIDO">VENDIDO</option>
-                </select>
-              </div>
+            <div className="space-y-1">
+              <Label className="text-xs">SKU</Label>
+              <Input 
+                disabled={isGuest}
+                value={formData.sku} 
+                onChange={(e) => setFormData({...formData, sku: e.target.value})} 
+              />
             </div>
           </div>
 
-          {/* COMPRA */}
-          <div className="space-y-3 pt-2 border-t border-border/50">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Compra</h3>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Fecha de compra</label>
-                <Input
-                  type="date"
-                  value={formData.purchaseDate}
-                  onChange={(e) => setFormData({ ...formData, purchaseDate: e.target.value })}
-                  required
-                  className="bg-background text-foreground"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Proveedor</label>
-                <Input
-                  value={formData.supplier}
-                  onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
-                  required
-                  placeholder="StockX, Vinted..."
-                  className="bg-background text-foreground"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Precio de compra (€)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.purchasePrice}
-                  onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })}
-                  required
-                  placeholder="0.00"
-                  className="bg-background text-foreground"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Gastos extra (€)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.additionalPrice}
-                  onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
-                  placeholder="0.00"
-                  className="bg-background text-foreground"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
-              <div>
-                <span className="text-sm font-medium text-foreground block">Pagado</span>
-                <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={formData.isPaid}
-                onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
-                className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Talla</Label>
+              <Input 
+                disabled={isGuest}
+                value={formData.size} 
+                onChange={(e) => setFormData({...formData, size: e.target.value})} 
               />
             </div>
-            
-            {/* SUBIDA DE FACTURA */}
+            <div className="space-y-1">
+              <Label className="text-xs">Proveedor</Label>
+              <Input 
+                disabled={isGuest}
+                value={formData.supplier} 
+                onChange={(e) => setFormData({...formData, supplier: e.target.value})} 
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Precio de Compra (€)</Label>
+              <Input 
+                type="number"
+                step="0.01"
+                disabled={isGuest}
+                value={formData.purchasePrice} 
+                onChange={(e) => setFormData({...formData, purchasePrice: e.target.value})} 
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Costes Adicionales (€)</Label>
+              <Input 
+                type="number"
+                step="0.01"
+                disabled={isGuest}
+                value={formData.additionalPrice} 
+                onChange={(e) => setFormData({...formData, additionalPrice: e.target.value})} 
+              />
+            </div>
+          </div>
+
+          {item && item.facturaUrl && (
             <div className="pt-2">
-              <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
-              <div className="flex items-center gap-2">
-                <Input
-                  type="file"
-                  accept=".pdf,image/*"
-                  onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
-                  className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer"
-                />
-                {isEditing && item?.facturaUrl && (
-                  <Button 
-                    type="button"
-                    variant="outline" 
-                    size="sm"
-                    className="h-9 px-3 text-xs"
-                    onClick={() => window.open(item.facturaUrl, '_blank')}
-                  >
-                    Ver actual
-                  </Button>
-                )}
-              </div>
+              <Label className="text-xs block mb-1">Factura adjunta</Label>
+              <a 
+                href={item.facturaUrl} 
+                target="_blank" 
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-xs text-blue-600 hover:underline bg-blue-50 dark:bg-blue-950/30 p-2 rounded-md border border-blue-200 dark:border-blue-900 w-full"
+              >
+                <FileText className="size-4" />
+                <span>Ver documento de factura</span>
+                <ExternalLink className="size-3 ml-auto" />
+              </a>
             </div>
-          </div>
+          )}
 
-          {/* VENTA (Si aplica) */}
-          {showSellFields && (
-            <div className="space-y-3 pt-2 border-t border-border/50 animate-in fade-in-50 duration-200">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Venta</h3>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1">Plataforma</label>
-                  <Input
-                    value={formData.sellPlatform}
-                    onChange={(e) => setFormData({ ...formData, sellPlatform: e.target.value })}
-                    required={showSellFields}
-                    placeholder="Wallapop, Vinted..."
-                    className="bg-background text-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1">Fecha de venta</label>
-                  <Input
-                    type="date"
-                    value={formData.sellDate}
-                    onChange={(e) => setFormData({ ...formData, sellDate: e.target.value })}
-                    required={showSellFields}
-                    className="bg-background text-foreground"
-                  />
-                </div>
+          {item && item.sellPrice != null && (
+            <div className="p-3 bg-muted/50 rounded-lg space-y-1 border border-border">
+              <div className="text-xs font-semibold text-muted-foreground">Datos de Venta</div>
+              <div className="flex justify-between text-sm">
+                <span>Precio de venta:</span>
+                <span className="font-bold text-emerald-600">{item.sellPrice} €</span>
               </div>
-
-              <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Precio de venta (€)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.sellPrice}
-                  onChange={(e) => setFormData({ ...formData, sellPrice: e.target.value })}
-                  required={showSellFields}
-                  placeholder="0.00"
-                  className="bg-background text-foreground font-bold text-emerald-500"
-                />
-              </div>
-
-              {/* RESUMEN FINANCIERO EN TIEMPO REAL */}
-              <div className="grid grid-cols-3 gap-2 pt-2">
-                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">Coste total</span>
-                  <span className="text-sm font-bold text-foreground">{totalCost.toFixed(2)} €</span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">Beneficio</span>
-                  <span className={`text-sm font-bold ${profit !== null && profit > 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
-                    {profit !== null ? `${profit > 0 ? "+" : ""}${profit.toFixed(2)} €` : "—"}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">ROI</span>
-                  <span className={`text-sm font-bold ${roi !== null && roi > 0 ? "text-cyan-500" : "text-muted-foreground"}`}>
-                    {roi !== null ? `${roi > 0 ? "+" : ""}${roi.toFixed(1)}%` : "—"}
-                  </span>
-                </div>
+              <div className="flex justify-between text-sm">
+                <span>Plataforma:</span>
+                <span>{item.sellPlatform || '—'}</span>
               </div>
             </div>
           )}
 
-          {/* BOTONES DE ACCIÓN */}
-          <div className="flex items-center gap-3 pt-4 border-t border-border">
-            <Button
-              type="button"
-              variant="outline"
-              className="flex-1 bg-transparent border-border hover:bg-muted"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancelar
+          <div className="flex items-center justify-end gap-3 pt-4">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {isGuest ? "Cerrar" : "Cancelar"}
             </Button>
-            <Button type="submit" disabled={uploading} className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
-              {uploading ? "Guardando..." : "Guardar"}
-            </Button>
+            {!isGuest && (
+              <Button type="submit">
+                Guardar cambios
+              </Button>
+            )}
           </div>
         </form>
       </SheetContent>

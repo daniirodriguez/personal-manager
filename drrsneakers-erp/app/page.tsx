@@ -1,51 +1,137 @@
+// @ts-nocheck
 "use client"
 
 import { useState, useEffect } from "react"
-import { Sidebar } from "@/components/sidebar"
-import { Dashboard } from "@/components/dashboard"
-import { Inventory } from "@/components/inventory"
-import { SettingsView } from "@/components/settings-view"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Moon, Sun } from "lucide-react"
+import { createClient } from '@supabase/supabase-js'
+import { Inventory } from "@/components/inventory" // Asegúrate de que esta ruta coincida con tu proyecto
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+import { Lock, Mail } from "lucide-react"
 
-type View = "dashboard" | "inventory" | "settings"
+const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
+const supabaseAnonKey = 'sb_publishable_...'
+const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 export default function Page() {
-  const [activeView, setActiveView] = useState<View>("dashboard")
-  const [dark, setDark] = useState(true) // Forzamos oscuro por defecto por tu diseño
+  const [session, setSession] = useState<any>(null)
+  const [userRole, setUserRole] = useState<string>('guest')
+  const [loading, setLoading] = useState(true)
+  const [emailInput, setEmailInput] = useState("")
+  const [passwordInput, setPasswordInput] = useState("")
+  const [loginError, setLoginError] = useState("")
 
   useEffect(() => {
-    document.documentElement.classList.add("dark") // Añade la clase dark inicial
+    async function checkSession() {
+      const { data: { session } } = await supabase.auth.getSession()
+      setSession(session)
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      }
+      setLoading(false)
+    }
+    checkSession()
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      } else {
+        setUserRole('guest')
+      }
+    })
+
+    return () => subscription.unsubscribe()
   }, [])
 
-  const toggleTheme = () => {
-    const next = !dark
-    setDark(next)
-    document.documentElement.classList.toggle("dark", next)
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoginError("")
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: emailInput,
+      password: passwordInput,
+    })
+
+    if (error) {
+      setLoginError("Correo o contraseña incorrectos.")
+    }
   }
 
-  return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      <Sidebar activeView={activeView} onViewChange={setActiveView} />
+  const handleLogout = async () => {
+    await supabase.auth.signOut()
+    setSession(null)
+    setUserRole('guest')
+  }
 
-      {/* Main content */}
-      <main className="flex-1 ml-16 lg:ml-56 min-h-screen flex flex-col relative">
-        {/* Botón Flotante Modo Oscuro/Claro */}
-        <button 
-          onClick={toggleTheme} 
-          className="absolute top-6 right-6 lg:top-8 lg:right-8 z-10 p-2 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
-        >
-          {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
-        </button>
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background text-muted-foreground text-sm">
+        Cargando drrsneakers ERP...
+      </div>
+    )
+  }
 
-        <ScrollArea className="flex-1 h-screen">
-          <div className="p-6 lg:p-8 max-w-screen-xl mx-auto mt-2">
-            {activeView === "dashboard" && <Dashboard />}
-            {activeView === "inventory" && <Inventory />}
-            {activeView === "settings" && <SettingsView />}
+  // PANTALLA DE BLOQUEO GLOBAL
+  if (!session) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4 bg-muted/20">
+        <div className="w-full max-w-md p-8 rounded-2xl bg-card border border-border shadow-xl space-y-6">
+          <div className="space-y-2 text-center">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">drrsneakers ERP</h1>
+            <p className="text-sm text-muted-foreground">Acceso restringido. Introduce tus credenciales.</p>
           </div>
-        </ScrollArea>
-      </main>
-    </div>
+
+          {loginError && (
+            <div className="p-3 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg text-center">
+              {loginError}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Correo electrónico</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  type="email"
+                  placeholder="tucorreo@email.com"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  required
+                  className="pl-9 bg-background text-foreground"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Contraseña</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  type="password"
+                  placeholder="••••••••"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  required
+                  className="pl-9 bg-background text-foreground"
+                />
+              </div>
+            </div>
+
+            <Button type="submit" className="w-full font-medium">
+              Entrar al Sistema
+            </Button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // SI HAY SESIÓN, CARGAMOS EL INVENTARIO Y LE PASAMOS EL ROL
+  return (
+    <main className="flex flex-col h-screen p-4 md:p-6 bg-background">
+      <div className="flex-1 overflow-hidden">
+        <Inventory userRole={userRole} onLogout={handleLogout} />
+      </div>
+    </main>
   )
 }
