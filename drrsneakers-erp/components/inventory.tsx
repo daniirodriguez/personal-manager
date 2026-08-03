@@ -36,7 +36,10 @@ import {
   CheckCircle2,
   Upload,
   FileText, 
-  X 
+  X,
+  LogOut,
+  Lock,
+  Mail
 } from "lucide-react"
 import {
   Tooltip,
@@ -63,6 +66,12 @@ function fmt(n: number | null) {
 const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO"]
 
 export function Inventory() {
+  const [session, setSession] = useState<any>(null)
+  const [loadingSession, setLoadingSession] = useState(true)
+  const [emailInput, setEmailInput] = useState("")
+  const [passwordInput, setPasswordInput] = useState("")
+  const [loginError, setLoginError] = useState("")
+
   const [products, setProducts] = useState<any[]>([])
   const [search, setSearch] = useState("")
   const [dateFrom, setDateFrom] = useState("")
@@ -70,7 +79,7 @@ export function Inventory() {
   const [selectedStatuses, setSelectedStatuses] = useState<ItemStatus[]>(ALL_STATUSES.filter(s => s !== "VENDIDO"))
   const [selectedItem, setSelectedItem] = useState<any | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [userRole, setUserRole] = useState<string>('admin')
+  const [userRole, setUserRole] = useState<string>('guest')
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
@@ -105,6 +114,59 @@ export function Inventory() {
         console.error("Error al cargar datos:", err)
         setProducts([])
       })
+  }
+
+  useEffect(() => {
+    async function initAuth() {
+      const { data: { session } } = await supabase.auth.getSession()
+      setSession(session)
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      }
+      setLoadingSession(false)
+      if (session) {
+        fetchProducts()
+      }
+    }
+    initAuth()
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      } else {
+        setUserRole('guest')
+      }
+      if (session) fetchProducts()
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoginError("")
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: emailInput,
+      password: passwordInput,
+    })
+
+    if (error) {
+      setLoginError("Credenciales incorrectas o error al iniciar sesión.")
+    } else {
+      setSession(data.session)
+      if (data.session?.user?.app_metadata?.role) {
+        setUserRole(data.session.user.app_metadata.role)
+      }
+      fetchProducts()
+    }
+  }
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut()
+    setSession(null)
+    setUserRole('guest')
+    setProducts([])
   }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,17 +275,6 @@ export function Inventory() {
     reader.readAsText(file)
     e.target.value = '' 
   }
-
-  useEffect(() => {
-    fetchProducts()
-    async function checkUserRole() {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session?.user?.app_metadata?.role) {
-        setUserRole(session.user.app_metadata.role)
-      }
-    }
-    checkUserRole()
-  }, [])
 
   const toggleStatus = (s: ItemStatus) => {
     setSelectedStatuses((prev) =>
@@ -423,14 +474,85 @@ export function Inventory() {
 
   const activeFilters = ALL_STATUSES.length - selectedStatuses.length
 
+  if (loadingSession) {
+    return <div className="flex h-screen items-center justify-center text-muted-foreground text-sm">Cargando sistema...</div>
+  }
+
+  // PANTALLA DE LOGIN SI NO HAY SESIÓN ACTIVA
+  if (!session) {
+    return (
+      <div className="flex min-h-[80vh] items-center justify-center p-4">
+        <div className="w-full max-w-md p-8 rounded-2xl bg-card border border-border shadow-xl space-y-6">
+          <div className="space-y-2 text-center">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">drrsneakers ERP</h1>
+            <p className="text-sm text-muted-foreground">Introduce tus credenciales para acceder</p>
+          </div>
+
+          {loginError && (
+            <div className="p-3 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg text-center">
+              {loginError}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Correo electrónico</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  type="email"
+                  placeholder="tucorreo@email.com"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  required
+                  className="pl-9 bg-background text-foreground"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Contraseña</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  type="password"
+                  placeholder="••••••••"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  required
+                  className="pl-9 bg-background text-foreground"
+                />
+              </div>
+            </div>
+
+            <Button type="submit" className="w-full font-medium">
+              Iniciar Sesión
+            </Button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <TooltipProvider>
       <div className="flex flex-col gap-4 h-full relative">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {filtered.length} artículos encontrados en la base de datos {userRole === 'guest' && "(Modo Invitado - Solo Lectura)"}
-          </p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {filtered.length} artículos encontrados {userRole === 'guest' ? "(Modo Invitado - Solo Lectura)" : "(Modo Admin)"}
+            </p>
+          </div>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={handleLogout} 
+            className="gap-2 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <LogOut className="size-3.5" />
+            Cerrar sesión
+          </Button>
         </div>
 
         {/* Toolbar */}
@@ -718,7 +840,6 @@ export function Inventory() {
           </ScrollArea>
         </div>
 
-        {/* Panel lateral (Si es guest, el ItemSheet se puede abrir en modo lectura pasando la restricción) */}
         <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} />
 
         {/* MODALES FLOTANTES (Solo accesibles si admin) */}
