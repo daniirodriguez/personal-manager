@@ -4,6 +4,7 @@
 import { useState, useEffect, useMemo, useRef } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge" // <-- Añadida la importación del Badge
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -328,6 +329,30 @@ export function Inventory() {
     }
   }
 
+  const marcarComoPagado = async (id: number) => {
+    try {
+      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+        method: 'PATCH', 
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ isPaid: true }),
+      });
+
+      if (response.ok) {
+        setProducts((prevProducts) => 
+          prevProducts.map((p) => 
+            p.id === id ? { ...p, isPaid: true } : p
+          )
+        );
+      } else {
+        console.error("Error al actualizar el pago en el servidor");
+      }
+    } catch (error) {
+      console.error("Error de red al actualizar el pago:", error);
+    }
+  };
+
   const filtered = useMemo(() => {
     const sorted = [...products].sort((a, b) => {
       const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
@@ -450,7 +475,7 @@ export function Inventory() {
               size="sm" 
               variant="outline"
               className="h-9 gap-2 text-sm bg-background" 
-              onClick={() => setImportModalOpen(true)} // 👈 Modificado aquí
+              onClick={() => setImportModalOpen(true)}
             >
               <Upload className="size-3.5" />
               Importar CSV
@@ -527,13 +552,32 @@ export function Inventory() {
                         <TableCell>
                           <StatusBadge status={item.status} />
                         </TableCell>
+                        {/* 👇 AQUÍ ESTÁ LA NUEVA CELDA DE PAGADO 👇 */}
                         <TableCell>
                           {item.isPaid ? (
-                            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Sí</span>
+                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20">
+                              Sí
+                            </Badge>
                           ) : (
-                            <span className="text-xs font-medium text-amber-600 dark:text-amber-400">No</span>
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
+                                No
+                              </Badge>
+                              <Button 
+                                variant="outline" 
+                                size="sm" 
+                                className="h-6 px-2 text-[10px] uppercase tracking-wider font-semibold" 
+                                onClick={(e) => {
+                                  e.stopPropagation(); // Evita que se abra el panel lateral al hacer clic en el botón
+                                  marcarComoPagado(item.id);
+                                }}
+                              >
+                                Marcar Pagado
+                              </Button>
+                            </div>
                           )}
                         </TableCell>
+                        {/* 👆 FIN DE LA NUEVA CELDA 👆 */}
                         <TableCell className="text-sm text-right tabular-nums text-foreground font-medium">
                           {fmt(totalCost)}
                         </TableCell>
