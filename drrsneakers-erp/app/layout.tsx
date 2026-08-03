@@ -1,35 +1,27 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google"; // 1. IMPORTAMOS LA FUENTE
+import { Inter } from "next/font/google";
 import "./globals.css";
+import { AuthGuard } from "@/components/auth-guard";
 
-import { AuthGuard } from "@/components/auth-guard"
-
-// 2. CONFIGURAMOS LA FUENTE
-const inter = Inter({ subsets: ["latin"] }); 
+const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "drrsneakers ERP",
-  description: "ERP para reventa de zapatillas",
+  description: "Sistema de gestión de inventario",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="es">
-      <body>
-        {/* Envolvemos toda la aplicación con el guardia */}
+    <html lang="es" suppressHydrationWarning>
+      <body className={`${inter.className} antialiased`}>
+        {/* Aquí envolvemos toda tu web con el muro de seguridad */}
         <AuthGuard>
           {children}
         </AuthGuard>
-      </body>
-    </html>
-  )
-}
-  return (
-    <html lang="es" suppressHydrationWarning>
-      {/* 3. AÑADIMOS inter.className AL BODY JUNTO CON antialiased */}
-      <body className={`${inter.className} antialiased`}>
-        {/* Aquí dentro probablemente tengas tu ThemeProvider o directamente los children */}
-        {children}
       </body>
     </html>
   );
