@@ -9,8 +9,8 @@ import { StatusBadge } from "@/components/status-badge"
 import { createClient } from '@supabase/supabase-js'
 
 // Sustituye estos textos por las claves reales de tu proyecto
-const supabaseUrl = 'sb_publishable_...'
-const supabaseAnonKey = 'sb_secret_ELIMINADA'
+const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
+const supabaseAnonKey = 'sb_publishable_...'
 const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
