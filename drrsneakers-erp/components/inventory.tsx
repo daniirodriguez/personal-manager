@@ -35,6 +35,8 @@ import {
   RefreshCcw,
   CheckCircle2,
   Upload,
+  FileText, // <-- Añade este
+  X // <-- Añade este para cerrar el visor
 } from "lucide-react"
 import {
   Tooltip,
@@ -81,6 +83,9 @@ export function Inventory() {
 
   const [importModalOpen, setImportModalOpen] = useState(false)
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
+
+  // Previsualización factura compra
+  const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
     fetch('https://personal-erp-backend.onrender.com/products')
@@ -644,6 +649,23 @@ export function Inventory() {
                                 <TooltipContent side="top" className="text-xs">Deshacer venta</TooltipContent>
                               </Tooltip>
                             )}
+                            {/* BOTÓN DE FACTURA (Solo se muestra si el artículo tiene factura) */}
+                            {item.facturaUrl && (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setInvoicePreview(item.facturaUrl)
+                                  }}
+                                  className="inline-flex items-center justify-center size-7 rounded-md text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                                  aria-label="Ver factura"
+                                >
+                                  <FileText className="size-3.5" />
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="text-xs">Ver factura</TooltipContent>
+                              </Tooltip>
+                            )}
+
                             <Tooltip>
                               <TooltipTrigger
                                 onClick={(e) => handleDelete(item.id, e)}
@@ -840,6 +862,37 @@ export function Inventory() {
                   Cancelar
                 </Button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL VISOR DE FACTURAS ESTILO GOOGLE DRIVE */}
+        {invoicePreview && (
+          <div className="fixed inset-0 z-[100] flex flex-col bg-black/90 backdrop-blur-sm animate-in fade-in-20">
+            {/* Barra superior */}
+            <div className="flex items-center justify-between p-4 text-white">
+              <div className="flex items-center gap-2">
+                <FileText className="size-5" />
+                <span className="font-medium text-sm">Visualizador de Factura</span>
+              </div>
+              <Button 
+                variant="ghost" 
+                size="icon" 
+                className="text-white hover:bg-white/20 rounded-full"
+                onClick={() => setInvoicePreview(null)}
+              >
+                <X className="size-5" />
+              </Button>
+            </div>
+            
+            {/* Contenedor del documento */}
+            <div className="flex-1 w-full max-w-5xl mx-auto p-4 md:p-8 flex items-center justify-center">
+              {/* Si es PDF se verá en el iframe, si es imagen también la carga el navegador nativamente */}
+              <iframe 
+                src={invoicePreview} 
+                className="w-full h-full bg-white rounded-lg shadow-2xl"
+                title="Factura"
+              />
             </div>
           </div>
         )}

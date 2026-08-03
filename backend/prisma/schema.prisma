@@ -19,8 +19,9 @@ model Product {
   size             String
   purchasePrice    Float         // Obligatorio: Precio de compra
   additionalPrice  Float?
-  category  String?
-  isPaid    Boolean?
+  category         String?
+  isPaid           Boolean?
+  facturaUrl       String?
   
   // Aquí usamos el Enum que hemos creado abajo
   status           ProductStatus @default(DISPONIBLE) 

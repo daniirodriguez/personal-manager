@@ -6,6 +6,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
+import { createClient } from '@supabase/supabase-js'
+
+// Sustituye estos textos por las claves reales de tu proyecto
+const supabaseUrl = 'sb_publishable_...'
+const supabaseAnonKey = 'sb_secret_ELIMINADA'
+const supabase = createClient(supabaseUrl, supabaseAnonKey)
+
 
 export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   const isEditing = !!item?.id
@@ -25,6 +32,9 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
     sellDate: new Date().toISOString().split("T")[0],
     sellPrice: "",
   })
+
+  const [facturaFile, setFacturaFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     if (item) {
@@ -63,11 +73,43 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
     }
   }, [item, open])
 
+  const [facturaFile, setFacturaFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
+
   const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
+      setUploading(true) 
+      
+      // 1. SUBIDA A SUPABASE (Si has seleccionado un archivo)
+      let finalFacturaUrl = item?.facturaUrl || null
+
+      if (facturaFile) {
+        // Generamos un nombre único (ej: 169123456789-abcde.pdf)
+        const fileExt = facturaFile.name.split('.').pop()
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
+        
+        const { data, error } = await supabase.storage
+          .from('invoices')
+          .upload(fileName, facturaFile)
+
+        if (error) {
+          alert("Error subiendo la factura a Supabase: " + error.message)
+          setUploading(false)
+          return
+        }
+
+        // 2. OBTENER LA URL PÚBLICA
+        const { data: publicUrlData } = supabase.storage
+          .from('invoices')
+          .getPublicUrl(fileName)
+          
+        finalFacturaUrl = publicUrlData.publicUrl
+      }
+
+      // 3. ENVIAR TODO AL BACKEND DE NESTJS
       const url = isEditing ? `https://personal-erp-backend.onrender.com/products/${item.id}` : "https://personal-erp-backend.onrender.com/products"
       const method = isEditing ? "PATCH" : "POST"
 
@@ -83,6 +125,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
         additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
         isPaid: formData.isPaid,
         location: "CASA",
+        facturaUrl: finalFacturaUrl // Añadimos la URL aquí
       }
 
       if (showSellFields) {
@@ -103,7 +146,7 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
 
       if (res.ok) {
         onOpenChange(false)
-        if (onSaved) onSaved() // 👈 Actualiza la tabla al vuelo sin recargar la página
+        if (onSaved) onSaved()
       } else {
         const err = await res.json()
         alert("Error al guardar: " + JSON.stringify(err.message || err))
@@ -111,6 +154,8 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
     } catch (err) {
       console.error("Error de conexión:", err)
       alert("No se pudo conectar con el servidor.")
+    } finally {
+      setUploading(false)
     }
   }
 
@@ -246,29 +291,52 @@ export function ItemSheet({ item, open, onOpenChange, onSaved }: { item: any; op
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Gastos extra (€)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={formData.additionalPrice}
-                  onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
-                  placeholder="0.00"
-                  className="bg-background text-foreground"
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">Gastos extra (€)</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={formData.additionalPrice}
+                    onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
+                    placeholder="0.00"
+                    className="bg-background text-foreground"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
+                <div>
+                  <span className="text-sm font-medium text-foreground block">Pagado</span>
+                  <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formData.isPaid}
+                  onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
+                  className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50">
-              <div>
-                <span className="text-sm font-medium text-foreground block">Pagado</span>
-                <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={formData.isPaid}
-                onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
-                className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
+            <div className="pt-2">
+            <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
+            <div className="flex items-center gap-2">
+              <Input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
+                className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer"
               />
+              {isEditing && item?.facturaUrl && (
+                <Button 
+                  type="button"
+                  variant="outline" 
+                  size="sm"
+                  className="h-9 px-3 text-xs"
+                  onClick={() => window.open(item.facturaUrl, '_blank')}
+                >
+                  Ver actual
+                </Button>
+              )}
             </div>
           </div>
 
