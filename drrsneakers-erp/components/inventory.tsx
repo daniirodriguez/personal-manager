@@ -44,6 +44,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { createClient } from '@supabase/supabase-js'
+
+const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
+const supabaseAnonKey = 'sb_publishable_...'
+const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 function fmt(n: number | null) {
   if (n == null) return "—"
@@ -65,6 +70,7 @@ export function Inventory() {
   const [selectedStatuses, setSelectedStatuses] = useState<ItemStatus[]>(ALL_STATUSES.filter(s => s !== "VENDIDO"))
   const [selectedItem, setSelectedItem] = useState<any | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [userRole, setUserRole] = useState<string>('admin')
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
@@ -89,7 +95,6 @@ export function Inventory() {
     fetch('https://personal-erp-backend.onrender.com/products')
       .then((res) => res.json())
       .then((data) => {
-        // Escudo protector: Si Render devuelve un error, no rompemos la app
         if (Array.isArray(data)) {
           setProducts(data)
         } else {
@@ -103,6 +108,7 @@ export function Inventory() {
   }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (userRole !== 'admin') return
     const file = e.target.files?.[0]
     if (!file) return
 
@@ -200,7 +206,7 @@ export function Inventory() {
         }
       }
 
-      alert(`Importación completada:\n✅ ${success} añadidos\n❌ ${errors} errores (Revisa la consola con F12 si hay errores)`)
+      alert(`Importación completada:\n✅ ${success} añadidos\n❌ ${errors} errores`)
       fetchProducts()
     }
     
@@ -210,6 +216,13 @@ export function Inventory() {
 
   useEffect(() => {
     fetchProducts()
+    async function checkUserRole() {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session?.user?.app_metadata?.role) {
+        setUserRole(session.user.app_metadata.role)
+      }
+    }
+    checkUserRole()
   }, [])
 
   const toggleStatus = (s: ItemStatus) => {
@@ -220,6 +233,7 @@ export function Inventory() {
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
+    if (userRole !== 'admin') return
     if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return
     try {
       const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, { method: 'DELETE' })
@@ -231,6 +245,7 @@ export function Inventory() {
 
   const handleOpenSellModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
+    if (userRole !== 'admin') return
     setItemToSell(item)
     setSellForm({
       price: "",
@@ -242,6 +257,7 @@ export function Inventory() {
 
   const handleConfirmSell = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (userRole !== 'admin') return
     if (!itemToSell || !sellForm.price) return
 
     try {
@@ -269,11 +285,13 @@ export function Inventory() {
 
   const handleOpenEnviadoModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
+    if (userRole !== 'admin') return
     setItemToEnviado(item)
     setEnviadoModalOpen(true)
   }
 
   const handleConfirmEnviado = async () => {
+    if (userRole !== 'admin') return
     if (!itemToEnviado) return
     try {
       const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToEnviado.id}`, {
@@ -295,11 +313,13 @@ export function Inventory() {
 
   const handleOpenCobradoModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
+    if (userRole !== 'admin') return
     setItemToCobrado(item)
     setCobradoModalOpen(true)
   }
 
   const handleConfirmCobrado = async () => {
+    if (userRole !== 'admin') return
     if (!itemToCobrado) return
     try {
       const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToCobrado.id}`, {
@@ -321,6 +341,7 @@ export function Inventory() {
 
   const handleUndoSell = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
+    if (userRole !== 'admin') return
     if (!window.confirm("¿Deshacer venta y devolver al stock?")) return
     try {
       const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
@@ -335,6 +356,7 @@ export function Inventory() {
   }
 
   const marcarComoPagado = async (id: number) => {
+    if (userRole !== 'admin') return
     try {
       const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
         method: 'PATCH', 
@@ -407,7 +429,7 @@ export function Inventory() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {filtered.length} artículos encontrados en la base de datos
+            {filtered.length} artículos encontrados en la base de datos {userRole === 'guest' && "(Modo Invitado - Solo Lectura)"}
           </p>
         </div>
 
@@ -474,27 +496,31 @@ export function Inventory() {
               onChange={handleFileUpload} 
             />
             
-            <Button 
-              size="sm" 
-              variant="outline"
-              className="h-9 gap-2 text-sm bg-background" 
-              onClick={() => setImportModalOpen(true)}
-            >
-              <Upload className="size-3.5" />
-              Importar CSV
-            </Button>
+            {userRole === 'admin' && (
+              <>
+                <Button 
+                  size="sm" 
+                  variant="outline"
+                  className="h-9 gap-2 text-sm bg-background" 
+                  onClick={() => setImportModalOpen(true)}
+                >
+                  <Upload className="size-3.5" />
+                  Importar CSV
+                </Button>
 
-            <Button 
-              size="sm" 
-              className="h-9 gap-2 text-sm" 
-              onClick={() => {
-                setSelectedItem(null)
-                setSheetOpen(true)
-              }}
-            >
-              <Plus className="size-3.5" />
-              Añadir Artículo
-            </Button>
+                <Button 
+                  size="sm" 
+                  className="h-9 gap-2 text-sm" 
+                  onClick={() => {
+                    setSelectedItem(null)
+                    setSheetOpen(true)
+                  }}
+                >
+                  <Plus className="size-3.5" />
+                  Añadir Artículo
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
@@ -565,17 +591,19 @@ export function Inventory() {
                               <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
                                 No
                               </Badge>
-                              <Button 
-                                variant="outline" 
-                                size="sm" 
-                                className="h-6 px-2 text-[10px] uppercase tracking-wider font-semibold" 
-                                onClick={(e) => {
-                                  e.stopPropagation(); 
-                                  marcarComoPagado(item.id);
-                                }}
-                              >
-                                Marcar Pagado
-                              </Button>
+                              {userRole === 'admin' && (
+                                <Button 
+                                  variant="outline" 
+                                  size="sm" 
+                                  className="h-6 px-2 text-[10px] uppercase tracking-wider font-semibold" 
+                                  onClick={(e) => {
+                                    e.stopPropagation(); 
+                                    marcarComoPagado(item.id);
+                                  }}
+                                >
+                                  Marcar Pagado
+                                </Button>
+                              )}
                             </div>
                           )}
                         </TableCell>
@@ -597,54 +625,60 @@ export function Inventory() {
                         </TableCell>
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-center gap-1">
-                            {(item.status === 'DISPONIBLE' || item.status === 'RESERVA') && (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  onClick={(e) => handleOpenSellModal(item, e)}
-                                  className="inline-flex items-center justify-center size-7 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
-                                  aria-label="Vender"
-                                >
-                                  <Banknote className="size-3.5" />
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="text-xs">Vender</TooltipContent>
-                              </Tooltip>
+                            {userRole === 'admin' && (
+                              <>
+                                {(item.status === 'DISPONIBLE' || item.status === 'RESERVA') && (
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      onClick={(e) => handleOpenSellModal(item, e)}
+                                      className="inline-flex items-center justify-center size-7 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+                                      aria-label="Vender"
+                                    >
+                                      <Banknote className="size-3.5" />
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="text-xs">Vender</TooltipContent>
+                                  </Tooltip>
+                                )}
+                                {item.status === 'ENVIO' && (
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      onClick={(e) => handleOpenEnviadoModal(item, e)}
+                                      className="inline-flex items-center justify-center size-7 rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+                                      aria-label="Marcar enviado"
+                                    >
+                                      <PackageCheck className="size-3.5" />
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="text-xs">Marcar enviado</TooltipContent>
+                                  </Tooltip>
+                                )}
+                                {item.status === 'PENDIENTE' && (
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      onClick={(e) => handleOpenCobradoModal(item, e)}
+                                      className="inline-flex items-center justify-center size-7 rounded-md text-cyan-600 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 transition-colors"
+                                      aria-label="Marcar cobrado"
+                                    >
+                                      <CheckCircle2 className="size-3.5" />
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="text-xs">Marcar cobrado</TooltipContent>
+                                  </Tooltip>
+                                )}
+                                {(item.status === 'VENDIDO' || item.status === 'PENDIENTE' || item.status === 'ENVIO') && (
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      onClick={(e) => handleUndoSell(item.id, e)}
+                                      className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:bg-muted transition-colors"
+                                      aria-label="Deshacer venta"
+                                    >
+                                      <RefreshCcw className="size-3.5" />
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="text-xs">Deshacer venta</TooltipContent>
+                                  </Tooltip>
+                                )}
+                              </>
                             )}
-                            {item.status === 'ENVIO' && (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  onClick={(e) => handleOpenEnviadoModal(item, e)}
-                                  className="inline-flex items-center justify-center size-7 rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
-                                  aria-label="Marcar enviado"
-                                >
-                                  <PackageCheck className="size-3.5" />
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="text-xs">Marcar enviado</TooltipContent>
-                              </Tooltip>
-                            )}
-                            {item.status === 'PENDIENTE' && (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  onClick={(e) => handleOpenCobradoModal(item, e)}
-                                  className="inline-flex items-center justify-center size-7 rounded-md text-cyan-600 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 transition-colors"
-                                  aria-label="Marcar cobrado"
-                                >
-                                  <CheckCircle2 className="size-3.5" />
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="text-xs">Marcar cobrado</TooltipContent>
-                              </Tooltip>
-                            )}
-                            {(item.status === 'VENDIDO' || item.status === 'PENDIENTE' || item.status === 'ENVIO') && (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  onClick={(e) => handleUndoSell(item.id, e)}
-                                  className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:bg-muted transition-colors"
-                                  aria-label="Deshacer venta"
-                                >
-                                  <RefreshCcw className="size-3.5" />
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="text-xs">Deshacer venta</TooltipContent>
-                              </Tooltip>
-                            )}
+
+                            {/* El visor de factura se mantiene visible para ambos perfiles */}
                             {item.facturaUrl && (
                               <Tooltip>
                                 <TooltipTrigger
@@ -661,16 +695,18 @@ export function Inventory() {
                               </Tooltip>
                             )}
 
-                            <Tooltip>
-                              <TooltipTrigger
-                                onClick={(e) => handleDelete(item.id, e)}
-                                className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-                                aria-label="Eliminar"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="text-xs">Eliminar</TooltipContent>
-                            </Tooltip>
+                            {userRole === 'admin' && (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  onClick={(e) => handleDelete(item.id, e)}
+                                  className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                                  aria-label="Eliminar"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="text-xs">Eliminar</TooltipContent>
+                              </Tooltip>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -682,11 +718,11 @@ export function Inventory() {
           </ScrollArea>
         </div>
 
-        {/* Panel lateral para añadir/editar */}
+        {/* Panel lateral (Si es guest, el ItemSheet se puede abrir en modo lectura pasando la restricción) */}
         <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} />
 
-        {/* MODAL FLOTANTE: REGISTRAR VENTA */}
-        {sellModalOpen && (
+        {/* MODALES FLOTANTES (Solo accesibles si admin) */}
+        {userRole === 'admin' && sellModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
             <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4 animate-in fade-in-50 zoom-in-95">
               <div className="space-y-1">
@@ -751,8 +787,7 @@ export function Inventory() {
           </div>
         )}
 
-        {/* MODAL FLOTANTE: CONFIRMAR ENVÍO */}
-        {enviadoModalOpen && (
+        {userRole === 'admin' && enviadoModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
             <div className="w-full max-w-sm p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4 animate-in fade-in-50 zoom-in-95">
               <div className="space-y-1">
@@ -783,8 +818,7 @@ export function Inventory() {
           </div>
         )}
 
-        {/* MODAL FLOTANTE: CONFIRMAR COBRO */}
-        {cobradoModalOpen && (
+        {userRole === 'admin' && cobradoModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
             <div className="w-full max-w-sm p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4 animate-in fade-in-50 zoom-in-95">
               <div className="space-y-1">
@@ -815,8 +849,7 @@ export function Inventory() {
           </div>
         )}
 
-        {/* MODAL FLOTANTE: ELEGIR TIPO DE IMPORTACIÓN */}
-        {importModalOpen && (
+        {userRole === 'admin' && importModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
             <div className="w-full max-w-sm p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-5 animate-in fade-in-50 zoom-in-95">
               <div className="space-y-1">
@@ -864,7 +897,6 @@ export function Inventory() {
         {/* MODAL VISOR DE FACTURAS ESTILO GOOGLE DRIVE */}
         {invoicePreview && (
           <div className="fixed inset-0 z-[100] flex flex-col bg-black/90 backdrop-blur-sm animate-in fade-in-20">
-            {/* Barra superior */}
             <div className="flex items-center justify-between p-4 text-white">
               <div className="flex items-center gap-2">
                 <FileText className="size-5" />
@@ -880,7 +912,6 @@ export function Inventory() {
               </Button>
             </div>
             
-            {/* Contenedor del documento */}
             <div className="flex-1 w-full max-w-5xl mx-auto p-4 md:p-8 flex items-center justify-center">
               <iframe 
                 src={invoicePreview} 
