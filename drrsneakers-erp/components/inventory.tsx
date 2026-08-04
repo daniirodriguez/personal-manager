@@ -163,7 +163,7 @@ export function Inventory() {
     const sorted = [...products].sort((a, b) => {
       const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
       const timeB = b.purchaseDate ? new Date(b.purchaseDate).getTime() : 0
-      return timeB - timeA // Más recientes primero
+      return timeA - timeB // Más recientes primero
     })
 
     return sorted.filter((item) => {
