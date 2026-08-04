@@ -6,22 +6,28 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
+import { createClient } from '@supabase/supabase-js'
+
+// Sustituye estos textos por las claves reales de tu proyecto
+const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
+const supabaseAnonKey = 'sb_publishable_...'
+const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 export function ItemSheet({ 
   item, 
   open, 
   onOpenChange, 
   onSaved,
-  userRole = 'guest' // 👈 Añadido el rol aquí
+  userRole = 'guest' // 👈 Recibimos el rol desde el componente padre
 }: { 
   item: any; 
   open: boolean; 
   onOpenChange: (open: boolean) => void; 
   onSaved?: () => void;
-  userRole?: string; // 👈 Tipo añadido aquí
+  userRole?: string; // 👈 Tipado del rol
 }) {
   const isEditing = !!item?.id
-  const isGuest = userRole === 'guest' // 👈 Variable para saber si es invitado
+  const isGuest = userRole === 'guest' // 👈 Constante para bloquear campos rápidamente
 
   const [formData, setFormData] = useState({
     name: "",
@@ -38,6 +44,10 @@ export function ItemSheet({
     sellDate: new Date().toISOString().split("T")[0],
     sellPrice: "",
   })
+
+  // Declaramos los estados de la factura SOLO UNA VEZ aquí
+  const [facturaFile, setFacturaFile] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     if (item) {
@@ -56,6 +66,8 @@ export function ItemSheet({
         sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
       })
+      // Limpiamos el archivo al editar otro producto
+      setFacturaFile(null) 
     } else {
       // Reset para nuevo artículo
       setFormData({
@@ -73,19 +85,44 @@ export function ItemSheet({
         sellDate: new Date().toISOString().split("T")[0],
         sellPrice: "",
       })
+      setFacturaFile(null)
     }
   }, [item, open])
-
-  const [facturaFile, setFacturaFile] = useState<File | null>(null)
-  const [uploading, setUploading] = useState(false)
 
   const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isGuest) return // 👈 Bloqueo extra por seguridad para el backend
+    if (isGuest) return // 👈 Bloqueo extra por si un invitado intenta forzar el guardado
 
     try {
+      setUploading(true) 
+      
+      // 1. SUBIDA A SUPABASE (Si has seleccionado un archivo)
+      let finalFacturaUrl = item?.facturaUrl || null
+
+      if (facturaFile) {
+        const fileExt = facturaFile.name.split('.').pop()
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
+        
+        const { error } = await supabase.storage
+          .from('invoices')
+          .upload(fileName, facturaFile)
+
+        if (error) {
+          alert("Error subiendo la factura a Supabase: " + error.message)
+          setUploading(false)
+          return
+        }
+
+        const { data: publicUrlData } = supabase.storage
+          .from('invoices')
+          .getPublicUrl(fileName)
+          
+        finalFacturaUrl = publicUrlData.publicUrl
+      }
+
+      // 2. ENVIAR TODO AL BACKEND DE NESTJS
       const url = isEditing ? `https://personal-erp-backend.onrender.com/products/${item.id}` : "https://personal-erp-backend.onrender.com/products"
       const method = isEditing ? "PATCH" : "POST"
 
@@ -101,6 +138,7 @@ export function ItemSheet({
         additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
         isPaid: formData.isPaid,
         location: "CASA",
+        facturaUrl: finalFacturaUrl 
       }
 
       if (showSellFields) {
@@ -129,10 +167,11 @@ export function ItemSheet({
     } catch (err) {
       console.error("Error de conexión:", err)
       alert("No se pudo conectar con el servidor.")
+    } finally {
+      setUploading(false)
     }
   }
 
-  // Cálculos en tiempo real para el resumen financiero del panel
   const pPrice = parseFloat(formData.purchasePrice) || 0
   const eCost = parseFloat(formData.additionalPrice) || 0
   const totalCost = pPrice + eCost
@@ -153,7 +192,7 @@ export function ItemSheet({
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
             {isGuest 
-              ? "Modo lectura. No tienes permisos para editar." 
+              ? "Modo lectura activa. Los datos están protegidos contra edición." 
               : isEditing 
                 ? "Detalle y edición del artículo en inventario." 
                 : "Rellena los datos para registrar una nueva adquisición."}
@@ -173,7 +212,7 @@ export function ItemSheet({
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 required
                 placeholder="Ej. Nike Air Jordan 1..."
-                className="bg-background text-foreground"
+                className="bg-background text-foreground disabled:opacity-60"
               />
             </div>
 
@@ -186,7 +225,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                   required
                   placeholder="Sneakers / Streetwear"
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
               <div>
@@ -197,7 +236,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, size: e.target.value })}
                   required
                   placeholder="US 9.5 / L / OS"
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
             </div>
@@ -211,7 +250,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                   required
                   placeholder="DZ5485-612"
-                  className="bg-background text-foreground font-mono"
+                  className="bg-background text-foreground font-mono disabled:opacity-60"
                 />
               </div>
               <div>
@@ -220,7 +259,7 @@ export function ItemSheet({
                   disabled={isGuest}
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none focus:ring-1 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none focus:ring-1 focus:ring-ring disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="DISPONIBLE">DISPONIBLE</option>
                   <option value="RESERVA">RESERVA</option>
@@ -245,7 +284,7 @@ export function ItemSheet({
                   value={formData.purchaseDate}
                   onChange={(e) => setFormData({ ...formData, purchaseDate: e.target.value })}
                   required
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
               <div>
@@ -256,7 +295,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
                   required
                   placeholder="StockX, Vinted..."
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
             </div>
@@ -272,7 +311,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })}
                   required
                   placeholder="0.00"
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
               <div>
@@ -284,12 +323,12 @@ export function ItemSheet({
                   value={formData.additionalPrice}
                   onChange={(e) => setFormData({ ...formData, additionalPrice: e.target.value })}
                   placeholder="0.00"
-                  className="bg-background text-foreground"
+                  className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
             </div>
 
-            <div className={`flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50 ${isGuest ? 'opacity-50' : ''}`}>
+            <div className={`flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50 ${isGuest ? 'opacity-60 cursor-not-allowed' : ''}`}>
               <div>
                 <span className="text-sm font-medium text-foreground block">Pagado</span>
                 <span className="text-xs text-muted-foreground">Marca si la compra ya ha sido abonada.</span>
@@ -301,6 +340,31 @@ export function ItemSheet({
                 onChange={(e) => setFormData({ ...formData, isPaid: e.target.checked })}
                 className="size-4 rounded border-input accent-emerald-500 cursor-pointer disabled:cursor-not-allowed"
               />
+            </div>
+            
+            {/* SUBIDA DE FACTURA */}
+            <div className="pt-2">
+              <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
+              <div className="flex items-center gap-2">
+                <Input
+                  disabled={isGuest}
+                  type="file"
+                  accept=".pdf,image/*"
+                  onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
+                  className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                {isEditing && item?.facturaUrl && (
+                  <Button 
+                    type="button"
+                    variant="outline" 
+                    size="sm"
+                    className="h-9 px-3 text-xs"
+                    onClick={() => window.open(item.facturaUrl, '_blank')}
+                  >
+                    Ver actual
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -318,7 +382,7 @@ export function ItemSheet({
                     onChange={(e) => setFormData({ ...formData, sellPlatform: e.target.value })}
                     required={showSellFields}
                     placeholder="Wallapop, Vinted..."
-                    className="bg-background text-foreground"
+                    className="bg-background text-foreground disabled:opacity-60"
                   />
                 </div>
                 <div>
@@ -329,7 +393,7 @@ export function ItemSheet({
                     value={formData.sellDate}
                     onChange={(e) => setFormData({ ...formData, sellDate: e.target.value })}
                     required={showSellFields}
-                    className="bg-background text-foreground"
+                    className="bg-background text-foreground disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -344,7 +408,7 @@ export function ItemSheet({
                   onChange={(e) => setFormData({ ...formData, sellPrice: e.target.value })}
                   required={showSellFields}
                   placeholder="0.00"
-                  className="bg-background text-foreground font-bold text-emerald-500"
+                  className="bg-background text-foreground font-bold text-emerald-500 disabled:opacity-60"
                 />
               </div>
 
@@ -380,9 +444,11 @@ export function ItemSheet({
             >
               {isGuest ? "Cerrar visor" : "Cancelar"}
             </Button>
+            
+            {/* Ocultamos el botón si es invitado */}
             {!isGuest && (
-              <Button type="submit" className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
-                Guardar
+              <Button type="submit" disabled={uploading} className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
+                {uploading ? "Guardando..." : "Guardar"}
               </Button>
             )}
           </div>
