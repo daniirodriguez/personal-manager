@@ -7,14 +7,6 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
   Table,
   TableBody,
   TableCell,
@@ -46,6 +38,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
+// IMPORTAMOS EL SHEET PARA EL PANEL DE FILTROS
+import { 
+  Sheet, 
+  SheetContent, 
+  SheetHeader, 
+  SheetTitle, 
+  SheetDescription 
+} from "@/components/ui/sheet"
+
 const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
 const supabaseAnonKey = 'sb_publishable_...'
 const supabase = createClient(supabaseUrl, supabaseAnonKey)
@@ -65,22 +66,33 @@ const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE
 export function Inventory() {
   const [userRole, setUserRole] = useState<string>('guest')
   const [products, setProducts] = useState<any[]>([])
+  
+  // ESTADOS PARA LOS FILTROS
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [search, setSearch] = useState("")
+  const [selectedStatuses, setSelectedStatuses] = useState<ItemStatus[]>(ALL_STATUSES.filter(s => s !== "VENDIDO"))
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
-  const [selectedStatuses, setSelectedStatuses] = useState<ItemStatus[]>(ALL_STATUSES.filter(s => s !== "VENDIDO"))
+  const [saleDateFrom, setSaleDateFrom] = useState("")
+  const [saleDateTo, setSaleDateTo] = useState("")
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([])
+
   const [selectedItem, setSelectedItem] = useState<any | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
   const [sellForm, setSellForm] = useState({ price: "", platform: "", date: new Date().toISOString().split("T")[0] })
+  
   const [enviadoModalOpen, setEnviadoModalOpen] = useState(false)
   const [itemToEnviado, setItemToEnviado] = useState<any | null>(null)
+  
   const [cobradoModalOpen, setCobradoModalOpen] = useState(false)
   const [itemToCobrado, setItemToCobrado] = useState<any | null>(null)
+  
   const [importModalOpen, setImportModalOpen] = useState(false)
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
+  
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
@@ -99,7 +111,6 @@ export function Inventory() {
   useEffect(() => {
     fetchProducts()
     
-    // Obtenemos el rol una sola vez al cargar el inventario
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user?.app_metadata?.role) {
         setUserRole(session.user.app_metadata.role)
@@ -112,6 +123,73 @@ export function Inventory() {
 
     return () => subscription.unsubscribe()
   }, [])
+
+  // EXTRACCIÓN DINÁMICA DE PLATAFORMAS (Lee las que existen en la BD)
+  const availablePlatforms = useMemo(() => {
+    const platforms = products.map(p => p.sellPlatform).filter(Boolean)
+    return Array.from(new Set(platforms)).sort()
+  }, [products])
+
+  const toggleStatus = (s: ItemStatus) => {
+    setSelectedStatuses((prev) =>
+      prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]
+    )
+  }
+
+  const togglePlatform = (p: string) => {
+    setSelectedPlatforms((prev) =>
+      prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]
+    )
+  }
+
+  const resetFilters = () => {
+    setSelectedStatuses(ALL_STATUSES.filter(s => s !== "VENDIDO"))
+    setDateFrom("")
+    setDateTo("")
+    setSaleDateFrom("")
+    setSaleDateTo("")
+    setSelectedPlatforms([])
+  }
+
+  // CÁLCULO DE FILTROS ACTIVOS (Para el botoncito rojo)
+  let activeFilterCount = 0
+  if (selectedStatuses.length !== ALL_STATUSES.length) activeFilterCount++
+  if (selectedPlatforms.length > 0) activeFilterCount++
+  if (dateFrom || dateTo) activeFilterCount++
+  if (saleDateFrom || saleDateTo) activeFilterCount++
+
+  // EL CEREBRO DEL FILTRADO (Combinando todo)
+  const filtered = useMemo(() => {
+    const sorted = [...products].sort((a, b) => {
+      const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
+      const timeB = b.purchaseDate ? new Date(b.purchaseDate).getTime() : 0
+      return timeB - timeA // Más recientes primero
+    })
+
+    return sorted.filter((item) => {
+      // 1. Buscador de texto
+      const q = search.toLowerCase()
+      const matchSearch = !q || item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q) || item.supplier?.toLowerCase().includes(q)
+      
+      // 2. Estado
+      const matchStatus = selectedStatuses.includes(item.status)
+      
+      // 3. Plataforma
+      const matchPlatform = selectedPlatforms.length === 0 || (item.sellPlatform && selectedPlatforms.includes(item.sellPlatform))
+      
+      // 4. Fechas de Compra
+      const pDate = item.purchaseDate ? item.purchaseDate.split('T')[0] : ''
+      const matchPDateFrom = !dateFrom || (pDate && pDate >= dateFrom)
+      const matchPDateTo = !dateTo || (pDate && pDate <= dateTo)
+      
+      // 5. Fechas de Venta
+      const sDate = item.sellDate ? item.sellDate.split('T')[0] : ''
+      const matchSDateFrom = !saleDateFrom || (sDate && sDate >= saleDateFrom)
+      const matchSDateTo = !saleDateTo || (sDate && sDate <= saleDateTo)
+
+      return matchSearch && matchStatus && matchPlatform && matchPDateFrom && matchPDateTo && matchSDateFrom && matchSDateTo
+    })
+  }, [products, search, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (userRole !== 'admin') return
@@ -215,12 +293,6 @@ export function Inventory() {
     
     reader.readAsText(file)
     e.target.value = '' 
-  }
-
-  const toggleStatus = (s: ItemStatus) => {
-    setSelectedStatuses((prev) =>
-      prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]
-    )
   }
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -349,45 +421,43 @@ export function Inventory() {
     }
   };
 
-  const filtered = useMemo(() => {
-    const sorted = [...products].sort((a, b) => {
-      const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
-      const timeB = b.purchaseDate ? new Date(b.purchaseDate).getTime() : 0
-      return timeA - timeB
-    })
-    return sorted.filter((item) => {
-      const q = search.toLowerCase()
-      const matchSearch = !q || item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q) || item.supplier?.toLowerCase().includes(q)
-      const matchStatus = selectedStatuses.includes(item.status)
-      const prodDate = item.purchaseDate ? item.purchaseDate.split('T')[0] : ''
-      const matchFrom = !dateFrom || prodDate >= dateFrom
-      const matchTo = !dateTo || prodDate <= dateTo
-      return matchSearch && matchStatus && matchFrom && matchTo
-    })
-  }, [products, search, selectedStatuses, dateFrom, dateTo])
-
   const handleRowClick = (item: any) => {
     setSelectedItem(item)
     setSheetOpen(true)
   }
 
-  const activeFilters = ALL_STATUSES.length - selectedStatuses.length
-
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-4 h-full relative">
+      <div className="flex flex-col gap-4 relative min-h-screen pb-12">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {filtered.length} artículos encontrados {userRole === 'guest' ? "(Modo Invitado - Solo Lectura)" : "(Modo Admin)"}
+              {filtered.length} artículos encontrados
             </p>
           </div>
         </div>
 
-        {/* Toolbar */}
+        {/* TOOLBAR REORGANIZADA DE IZQUIERDA A DERECHA */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-48">
+          
+          {/* 1. Botón de Filtros */}
+          <Button 
+            variant="outline" 
+            onClick={() => setFilterSheetOpen(true)}
+            className="h-9 gap-2 text-sm font-medium border-input bg-background shadow-xs hover:bg-accent relative"
+          >
+            <Filter className="size-3.5" />
+            Filtros
+            {activeFilterCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
+
+          {/* 2. Buscador Central */}
+          <div className="relative flex-1 min-w-[200px] max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
             <Input
               placeholder="Buscar por nombre, SKU, proveedor…"
@@ -397,30 +467,11 @@ export function Inventory() {
             />
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-9 text-sm w-36 bg-background" />
-            <span className="text-muted-foreground text-xs">—</span>
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-9 text-sm w-36 bg-background" />
-          </div>
+          {/* Espacio en blanco flexible */}
+          <div className="flex-1"></div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger className="inline-flex items-center gap-2 h-9 px-3 rounded-md border border-input bg-background text-sm font-medium shadow-xs hover:bg-accent hover:text-accent-foreground outline-none">
-              <Filter className="size-3.5" />
-              Estado
-              {activeFilters > 0 && <span className="flex size-4 items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold">{activeFilters}</span>}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuLabel className="text-xs">Filtrar por estado</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {ALL_STATUSES.map((s) => (
-                <DropdownMenuCheckboxItem key={s} checked={selectedStatuses.includes(s)} onCheckedChange={() => toggleStatus(s)} className="text-sm">
-                  {s}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <div className="ml-auto flex items-center gap-2">
+          {/* 3 y 4. Botones de Acción Admin (Derecha del todo) */}
+          <div className="flex items-center gap-2">
             <input type="file" accept=".csv" id="csv-upload" className="hidden" onChange={handleFileUpload} />
             {userRole === 'admin' && (
               <>
@@ -437,7 +488,7 @@ export function Inventory() {
           </div>
         </div>
 
-        {/* Table */}
+        {/* TABLA PRINCIPAL */}
         <div className="rounded-lg border border-border overflow-hidden flex-1">
           <ScrollArea className="w-full">
             <Table>
@@ -458,7 +509,7 @@ export function Inventory() {
               </TableHeader>
               <TableBody>
                 {filtered.length === 0 ? (
-                  <TableRow><TableCell colSpan={11} className="text-center py-12 text-muted-foreground text-sm">No se encontraron artículos.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11} className="text-center py-12 text-muted-foreground text-sm">No se encontraron artículos con estos filtros.</TableCell></TableRow>
                 ) : (
                   filtered.map((item) => {
                     const totalCost = (item.purchasePrice || 0) + (item.additionalPrice || 0)
@@ -532,8 +583,98 @@ export function Inventory() {
           </ScrollArea>
         </div>
 
-        {/* AQUÍ LE PASAMOS EL userRole DIRECTAMENTE A LA FICHA LATERAL */}
         <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} userRole={userRole} />
+
+        {/* PANEL LATERAL DE FILTROS AVANZADOS */}
+        <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
+          <SheetContent side="left" className="w-full sm:max-w-sm overflow-y-auto bg-card border-r border-border text-card-foreground p-6">
+            <SheetHeader className="mb-6">
+              <SheetTitle className="text-xl font-bold">Filtros Avanzados</SheetTitle>
+              <SheetDescription className="text-xs">Refina tu búsqueda por estado, plataforma o fechas.</SheetDescription>
+            </SheetHeader>
+
+            <div className="space-y-6">
+              
+              {/* FILTRO: ESTADO */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estado del Producto</h3>
+                <div className="flex flex-col gap-2">
+                  {ALL_STATUSES.map((s) => (
+                    <label key={s} className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedStatuses.includes(s)}
+                        onChange={() => toggleStatus(s)}
+                        className="size-4 rounded border-input accent-foreground cursor-pointer"
+                      />
+                      {s}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* FILTRO: PLATAFORMA (Dinámico) */}
+              {availablePlatforms.length > 0 && (
+                <div className="space-y-3 pt-4 border-t border-border/50">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Plataforma de Venta</h3>
+                  <div className="flex flex-col gap-2">
+                    {availablePlatforms.map((p) => (
+                      <label key={p} className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedPlatforms.includes(p)}
+                          onChange={() => togglePlatform(p)}
+                          className="size-4 rounded border-input accent-foreground cursor-pointer"
+                        />
+                        {p}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* FILTRO: FECHAS DE COMPRA */}
+              <div className="space-y-3 pt-4 border-t border-border/50">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Fecha de Compra</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-muted-foreground block mb-1">Desde</label>
+                    <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-muted-foreground block mb-1">Hasta</label>
+                    <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                </div>
+              </div>
+
+              {/* FILTRO: FECHAS DE VENTA */}
+              <div className="space-y-3 pt-4 border-t border-border/50">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Fecha de Venta</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-muted-foreground block mb-1">Desde</label>
+                    <Input type="date" value={saleDateFrom} onChange={(e) => setSaleDateFrom(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-muted-foreground block mb-1">Hasta</label>
+                    <Input type="date" value={saleDateTo} onChange={(e) => setSaleDateTo(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            <div className="mt-8 pt-4 border-t border-border flex items-center gap-3">
+              <Button variant="outline" className="flex-1" onClick={resetFilters}>
+                Limpiar Filtros
+              </Button>
+              <Button className="flex-1" onClick={() => setFilterSheetOpen(false)}>
+                Ver Resultados
+              </Button>
+            </div>
+          </SheetContent>
+        </Sheet>
 
         {/* MODALES FLOTANTES */}
         {userRole === 'admin' && sellModalOpen && (
@@ -541,8 +682,8 @@ export function Inventory() {
             <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4">
               <div className="space-y-1"><h2 className="text-lg font-semibold tracking-tight">Registrar Venta</h2></div>
               <form onSubmit={handleConfirmSell} className="space-y-4">
-                <div><Input type="number" step="0.01" value={sellForm.price} onChange={(e) => setSellForm({ ...sellForm, price: e.target.value })} required /></div>
-                <div><Input placeholder="Plataforma" value={sellForm.platform} onChange={(e) => setSellForm({ ...sellForm, platform: e.target.value })} required /></div>
+                <div><Input type="number" step="0.01" value={sellForm.price} onChange={(e) => setSellForm({ ...sellForm, price: e.target.value })} required placeholder="Precio de venta" /></div>
+                <div><Input placeholder="Plataforma (ej. Vinted)" value={sellForm.platform} onChange={(e) => setSellForm({ ...sellForm, platform: e.target.value })} required /></div>
                 <div><Input type="date" value={sellForm.date} onChange={(e) => setSellForm({ ...sellForm, date: e.target.value })} required /></div>
                 <div className="flex gap-3"><Button type="button" variant="outline" className="flex-1" onClick={() => setSellModalOpen(false)}>Cancelar</Button><Button type="submit" className="flex-1">Confirmar</Button></div>
               </form>
