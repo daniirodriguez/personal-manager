@@ -123,7 +123,7 @@ export function ItemSheet({
       }
 
       // 2. ENVIAR TODO AL BACKEND DE NESTJS
-      const url = isEditing ? `${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${item.id}` : "${process.env.NEXT_PUBLIC_BACKEND_URL}/products"
+      const url = isEditing ? `${process.env.BACKEND_URL}/products/${item.id}` : "${process.env.BACKEND_URL}/products"
       const method = isEditing ? "PATCH" : "POST"
 
       const bodyData: any = {
