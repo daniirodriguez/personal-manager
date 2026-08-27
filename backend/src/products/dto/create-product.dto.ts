@@ -21,19 +21,19 @@ export class CreateProductDto {
   @IsOptional()
   category?: string;
 
-  @IsBoolean
+  @IsBoolean()
   @IsOptional
   isPaid?: boolean;
 
-  @IsString
+  @IsString()
   @IsOptional
   facturaUrl?: string;
 
-  @IsString
+  @IsString()
   @IsOptional
   supplier?: string;
 
-  @IsString
+  @IsString()
   @IsOptional
   inboundCourier?: string;
 
