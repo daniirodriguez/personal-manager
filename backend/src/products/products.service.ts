@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
 
-  create(createProductDto: any) {
+  create(createProductDto: CreateProductDto) {
     // Le decimos a Prisma que inserte los datos en la tabla
     return this.prisma.product.create({
       data: createProductDto
@@ -17,7 +17,9 @@ export class ProductsService {
   }
 
   findOne(id: string) {
-    return `This action returns a #${id} product`;
+    return this.prisma.product.findUnique({
+      where: { id },
+    });
   }
 
   update(id: string, updateProductDto: any) {
