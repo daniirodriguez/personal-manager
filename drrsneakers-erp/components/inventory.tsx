@@ -96,7 +96,7 @@ export function Inventory() {
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
-    fetch('https://personal-erp-backend.onrender.com/products')
+    fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setProducts(data)
@@ -275,7 +275,7 @@ export function Inventory() {
         }
 
         try {
-          const res = await fetch('https://personal-erp-backend.onrender.com/products', {
+          const res = await fetch('${process.env.NEXT_PUBLIC_BACKEND_URL}/products', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyData)
@@ -300,7 +300,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return
     try {
-      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, { method: 'DELETE' })
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
     } catch (err) {
       console.error("Error al borrar:", err)
@@ -320,7 +320,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToSell || !sellForm.price) return
     try {
-      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToSell.id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToSell.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -350,7 +350,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToEnviado) return
     try {
-      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToEnviado.id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToEnviado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'PENDIENTE' })
@@ -375,7 +375,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToCobrado) return
     try {
-      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${itemToCobrado.id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToCobrado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'VENDIDO' })
@@ -394,7 +394,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!window.confirm("¿Deshacer venta y devolver al stock?")) return
     try {
-      const res = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'DISPONIBLE', sellPrice: null, sellPlatform: null, sellDate: null })
@@ -408,7 +408,7 @@ export function Inventory() {
   const marcarComoPagado = async (id: number) => {
     if (userRole !== 'admin') return
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH', 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isPaid: true }),

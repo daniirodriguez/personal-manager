@@ -20,7 +20,7 @@ function App() {
   });
 
   const fetchProducts = () => {
-    fetch('https://personal-erp-backend.onrender.com/products')
+    fetch('${process.env.NEXT_PUBLIC_BACKEND_URL}/products')
       .then((response) => response.json())
       .then((data) => setProducts(data))
       .catch((error) => console.error("Error al cargar los datos:", error));
@@ -33,7 +33,7 @@ function App() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const url = editingId ? `https://personal-erp-backend.onrender.com/products/${editingId}` : 'https://personal-erp-backend.onrender.com/products';
+      const url = editingId ? `${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${editingId}` : '${process.env.NEXT_PUBLIC_BACKEND_URL}/products';
       const method = editingId ? 'PATCH' : 'POST';
 
       const bodyData: any = {
@@ -115,7 +115,7 @@ function App() {
   const handleDelete = async (id: string) => {
     if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return;
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, { method: 'DELETE' });
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, { method: 'DELETE' });
       if (response.ok) fetchProducts();
     } catch (error) {
       console.error("Error al borrar:", error);
@@ -133,7 +133,7 @@ function App() {
     if (!dateStr) return; 
 
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -158,7 +158,7 @@ function App() {
   const handleEnviado = async (id: string) => {
     if (!window.confirm("¿Confirmas que ya has enviado el paquete y está en camino?")) return;
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'PENDIENTE' }) // Pasa a esperar el dinero
@@ -178,7 +178,7 @@ function App() {
   const handleCobrado = async (id: string) => {
     if (!window.confirm("¿Confirmas que el dinero ya ha entrado en tu cuenta?")) return;
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'VENDIDO' })
@@ -197,7 +197,7 @@ function App() {
   const handleUndoSell = async (id: string) => {
     if (!window.confirm("¿Seguro que quieres deshacer esta venta y devolver el artículo al stock?")) return;
     try {
-      const response = await fetch(`https://personal-erp-backend.onrender.com/products/${id}`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

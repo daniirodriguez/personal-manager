@@ -20,7 +20,7 @@ function Field({ label, description, children }: { label: string; description?: 
 export function SettingsView() {
   const handleExportCSV = async () => {
     try {
-      const res = await fetch('https://personal-erp-backend.onrender.com/products')
+      const res = await fetch('${process.env.NEXT_PUBLIC_BACKEND_URL}/products')
       const data = await res.json()
 
       if (!data || data.length === 0) {
