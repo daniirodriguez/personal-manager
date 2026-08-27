@@ -30,6 +30,9 @@ export class CreateProductDto {
   facturaUrl?: string;
 
   @IsString()
+  location: string;
+
+  @IsString()
   @IsOptional()
   supplier?: string;
 
