@@ -66,7 +66,7 @@ export function Dashboard() {
   })
 
   useEffect(() => {
-    fetch(`${process.env.BACKEND_URL}/products`)
+    fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
       .then((res) => res.json())
       .then((data) => setProducts(data))
       .catch((err) => console.error("Error al cargar dashboard:", err))
