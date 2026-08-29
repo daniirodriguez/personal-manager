@@ -275,7 +275,7 @@ export function Inventory() {
         }
 
         try {
-          const res = await fetch('${process.env.NEXT_PUBLIC_BACKEND_URL}/products', {
+          const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyData)
