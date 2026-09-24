@@ -139,10 +139,15 @@ export function Dashboard() {
   // Modificar
 
   const beneficioNeto = filteredProducts
+    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
+    .reduce((sum, p) => {
+      const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
+      return sum + ((parseFloat(p.sellPrice) || 0) - cost)
+    }, 0)
 
   const soldItems = filteredProducts.filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null)
   const costeTotalSalidas = soldItems.reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
-  const roiMedio = costeTotalSalidas > 0 ? (beneficioHistorico / costeTotalSalidas) * 100 : 0
+  const roiMedio = costeTotalSalidas > 0 ? (beneficioBruto / costeTotalSalidas) * 100 : 0
 
   const dynamicChartData = useMemo(() => {
     // CAMBIO: Ahora usa chartEndDate en lugar de new Date()
