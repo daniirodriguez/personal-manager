@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
-import { Calendar as CalendarIcon } from "lucide-react"
+import { Calculator, Calendar as CalendarIcon } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 // Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
@@ -123,6 +123,12 @@ export function Dashboard() {
     .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
     .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
 
+  const facturacionTotal = filteredProducts
+    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
+    .reduce((sum, p) => {
+      return sum + (parseFloat(p.sellPrice) || 0)
+    }, 0)
+
   const beneficioHistorico = filteredProducts
     .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
     .reduce((sum, p) => {
@@ -190,7 +196,7 @@ export function Dashboard() {
     { title: "Capital en Stock", value: fmt(capitalEnStock), icon: Wallet, sub: "Histórico: Coste sin vender" },
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
     { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
-    { title: "Facturación", value: fmt(facturacionTotal), icon: },
+    { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
     { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: `Ganancia neta; ROI: ${roiMedio.toFixed(2)}%` },
     //{ title: "ROI Medio", value: `${roiMedio.toFixed(1)}%`, icon: Percent, sub: "Retorno medio" },
   ]
