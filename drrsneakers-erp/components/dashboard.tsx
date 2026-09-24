@@ -138,7 +138,7 @@ export function Dashboard() {
 
   // Modificar
 
-  const beneficioNeto = 0;
+  const beneficioNeto = filteredProducts
 
   const soldItems = filteredProducts.filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null)
   const costeTotalSalidas = soldItems.reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
