@@ -124,7 +124,7 @@ export function Dashboard() {
     .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
 
   const beneficioHistorico = filteredProducts
-    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null)
+    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
     .reduce((sum, p) => {
       const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
       return sum + ((parseFloat(p.sellPrice) || 0) - cost)
@@ -190,7 +190,7 @@ export function Dashboard() {
     { title: "Capital en Stock", value: fmt(capitalEnStock), icon: Wallet, sub: "Histórico: Coste sin vender" },
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
     { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
-    { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: "Ganancia neta" },
+    { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: "Ganancia neta; ROI: `${roiMedio.toFixed(2)}%`" },
     { title: "ROI Medio", value: `${roiMedio.toFixed(1)}%`, icon: Percent, sub: "Retorno medio" },
   ]
 
