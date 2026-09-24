@@ -152,7 +152,7 @@ export function Dashboard() {
     }
 
     products.forEach(p => {
-      if ((p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null) {
+      if ((p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null) {
         const dateStr = p.sellDate || p.purchaseDate
         if (!dateStr) return
         
