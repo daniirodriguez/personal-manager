@@ -129,12 +129,16 @@ export function Dashboard() {
       return sum + (parseFloat(p.sellPrice) || 0)
     }, 0)
 
-  const beneficioHistorico = filteredProducts
+  const beneficioBruto = filteredProducts
     .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
     .reduce((sum, p) => {
       const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
       return sum + ((parseFloat(p.sellPrice) || 0) - cost)
     }, 0)
+
+  // Modificar
+
+  const beneficioNeto = 0;
 
   const soldItems = filteredProducts.filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null)
   const costeTotalSalidas = soldItems.reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
@@ -198,7 +202,7 @@ export function Dashboard() {
     { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
     { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
     { title: "Beneficio bruto", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
-    { title: "Beneficio neto", value: fmt(beneficioNeto), icon: TrendingDown, sub: `a`},
+    { title: "Beneficio neto", value: fmt(beneficioNeto), icon: TrendingDown, sub: "a"},
   ]
 
   const movementsData = [...filteredProducts].sort((a, b) => {
