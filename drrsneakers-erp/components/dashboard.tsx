@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
-import { Calculator, Calendar as CalendarIcon } from "lucide-react"
+import { Calculator, Calendar as CalendarIcon, TrendingDown } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 // Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
@@ -197,8 +197,8 @@ export function Dashboard() {
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
     { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
     { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
-    { title: "Beneficio del periodo", value: fmt(beneficioHistorico), icon: TrendingUp, sub: `Ganancia neta; ROI: ${roiMedio.toFixed(2)}%` },
-    //{ title: "ROI Medio", value: `${roiMedio.toFixed(1)}%`, icon: Percent, sub: "Retorno medio" },
+    { title: "Beneficio bruto", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
+    { title: "Beneficio neto", value: fmt(beneficioNeto), icon: TrendingDown, sub: `a`},
   ]
 
   const movementsData = [...filteredProducts].sort((a, b) => {
