@@ -10,6 +10,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Product {
@@ -39,10 +40,21 @@ model Product {
   sellPlatform     String?
   sellPrice        Float?
   outboundCourier  String?   
-  outboundTracking String?   
+  outboundTracking String?
+
+  // DATOS FISCALES
+  
   
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
+}
+
+model User{
+  id              String        @id @default(uuid())
+  email           String        @unique
+  password        String
+  role            String        @default("GUEST")
+  createdAt       DateTime      @default(now())
 }
 
 // --- EL ENUM DE ESTADOS ---
