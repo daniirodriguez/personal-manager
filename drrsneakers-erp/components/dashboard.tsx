@@ -68,6 +68,9 @@ export function Dashboard() {
     to: new Date(2026, 11, 31),
   })
 
+  const [selectedPlatform, setSelectedPlatform] = useState<string>("")
+  const platforms = Array.from(new Set(products.map(p => p.sellPlatform).filter(Boolean))).sort()
+
   useEffect(() => {
     fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
       .then((res) => res.json())
@@ -224,6 +227,26 @@ export function Dashboard() {
     date: p.purchaseDate ? p.purchaseDate.split('T')[0] : new Date().toISOString().split('T')[0],
     amount: p.sellPrice ? parseFloat(p.sellPrice) : -((p.purchasePrice || 0) + (p.additionalPrice || 0))
   }))
+
+  // --- LÓGICA DAC7 ---
+  const currentYear = new Date().getFullYear()
+
+  const dac7Sales = products.filter(p => {
+    // Aquí usamos exactamente tu variable sellPlatform
+    const matchesPlatform = p.sellPlatform === selectedPlatform 
+    const isSold = (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null
+    const isCurrentYear = p.sellDate 
+      ? new Date(p.sellDate).getFullYear() === currentYear 
+      : (p.purchaseDate ? new Date(p.purchaseDate).getFullYear() === currentYear : false)
+
+    return matchesPlatform && isSold && isCurrentYear
+  })
+
+  const dac7Count = dac7Sales.length
+  const dac7Volume = dac7Sales.reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
+
+  const dac7CountPercent = Math.min((dac7Count / 30) * 100, 100)
+  const dac7VolumePercent = Math.min((dac7Volume / 2000) * 100, 100)
 
   return (
     <div className="flex flex-col gap-6">
@@ -469,6 +492,60 @@ export function Dashboard() {
           </Table>
         </CardContent>
       </Card>
+            
+      {/* SECCIÓN DAC7 */}
+      <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
+        <CardHeader className="px-6 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <CardTitle className="text-base font-semibold text-foreground">Límite Fiscal (DAC7) - {currentYear}</CardTitle>
+            <p className="text-sm text-muted-foreground">Monitoriza tus límites legales por plataforma</p>
+          </div>
+          <Select value={selectedPlatform} onValueChange={setSelectedPlatform}>
+            <SelectTrigger className="w-[180px] bg-background">
+              <SelectValue placeholder="Plataforma" />
+            </SelectTrigger>
+            <SelectContent>
+              {platforms.map(p => (
+                <SelectItem key={p} value={p}>{p}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </CardHeader>
+        <CardContent className="px-6 pb-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-2">
+            
+            {/* Límite de Volumen (€) */}
+            <div className="space-y-3">
+              <div className="flex justify-between text-sm">
+                <span className="font-medium text-muted-foreground">Volumen de ventas</span>
+                <span className="font-bold">{fmt(dac7Volume)} / 2.000,00 €</span>
+              </div>
+              <Progress value={dac7VolumePercent} className={cn("h-2.5", dac7Volume >= 2000 ? "bg-red-500" : "")} />
+              <p className="text-xs text-muted-foreground text-right">
+                {dac7Volume >= 2000 
+                  ? <span className="text-red-500 font-semibold">¡Límite superado!</span> 
+                  : `Margen disponible: ${fmt(2000 - dac7Volume)}`}
+              </p>
+            </div>
+
+            {/* Límite de Transacciones */}
+            <div className="space-y-3">
+              <div className="flex justify-between text-sm">
+                <span className="font-medium text-muted-foreground">Número de transacciones</span>
+                <span className="font-bold">{dac7Count} / 30 ventas</span>
+              </div>
+              <Progress value={dac7CountPercent} className={cn("h-2.5", dac7Count >= 30 ? "bg-red-500" : "")} />
+              <p className="text-xs text-muted-foreground text-right">
+                {dac7Count >= 30 
+                  ? <span className="text-red-500 font-semibold">¡Límite superado!</span> 
+                  : `Margen disponible: ${30 - dac7Count} ventas`}
+              </p>
+            </div>
+
+          </div>
+        </CardContent>
+      </Card>
+
     </div>
   )
 }
