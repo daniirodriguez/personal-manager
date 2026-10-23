@@ -73,9 +73,18 @@ export function Dashboard() {
 
   useEffect(() => {
     fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
-      .then((res) => res.json())
-      .then((data) => setProducts(data))
-      .catch((err) => console.error("Error al cargar dashboard:", err))
+      .then((res) => {
+        if (!res.ok) throw new Error(`La API respondió con ${res.status}`)
+        return res.json()
+      })
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error("La API no devolvió una lista de productos")
+        setProducts(data)
+      })
+      .catch((err) => {
+        console.error("Error al cargar dashboard:", err)
+        setProducts([])
+      })
   }, [])
 
   // --- ESTADOS Y LÓGICA PARA NAVEGAR POR EL GRÁFICO ---
@@ -126,7 +135,7 @@ export function Dashboard() {
     .reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
 
   const cobrosPendientes = filteredProducts
-    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
+    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && !p.isCollected && p.sellPrice != null)
     .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
 
   const facturacionTotal = filteredProducts
@@ -235,9 +244,11 @@ export function Dashboard() {
     // Aquí usamos exactamente tu variable sellPlatform
     const matchesPlatform = p.sellPlatform === selectedPlatform 
     const isSold = (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null
-    const isCurrentYear = p.sellDate 
-      ? new Date(p.sellDate).getFullYear() === currentYear 
-      : (p.purchaseDate ? new Date(p.purchaseDate).getFullYear() === currentYear : false)
+    const dac7Date = p.accrualDate || p.sellDate
+
+    const isCurrentYear = dac7Date
+      ? new Date(dac7Date).getFullYear() === currentYear
+      : false
 
     return matchesPlatform && isSold && isCurrentYear
   })

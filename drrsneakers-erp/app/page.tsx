@@ -29,7 +29,7 @@ export default function Page() {
       <Sidebar activeView={activeView} onViewChange={setActiveView} />
 
       {/* Main content */}
-      <main className="flex-1 ml-16 lg:ml-56 min-h-screen flex flex-col relative">
+      <main className="flex-1 ml-16 min-h-screen flex flex-col relative">
         {/* Botón Flotante Modo Oscuro/Claro */}
         <button 
           onClick={toggleTheme} 
@@ -39,7 +39,7 @@ export default function Page() {
         </button>
 
         <ScrollArea className="flex-1 h-screen">
-          <div className="p-6 lg:p-8 max-w-screen-xl mx-auto mt-2">
+          <div className="w-full p-6 lg:p-8 mt-2">
             {activeView === "dashboard" && <Dashboard />}
             {activeView === "inventory" && <Inventory />}
             {activeView === "settings" && <SettingsView />}

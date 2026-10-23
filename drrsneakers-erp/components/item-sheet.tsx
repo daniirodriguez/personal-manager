@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
 import { createClient } from '@supabase/supabase-js'
+import { Upload } from "lucide-react"
 
 // Sustituye estos textos por las claves reales de tu proyecto
 const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
@@ -42,6 +43,7 @@ export function ItemSheet({
     isPaid: true,
     sellPlatform: "",
     sellDate: new Date().toISOString().split("T")[0],
+    accrualDate: "",
     sellPrice: "",
   })
 
@@ -64,6 +66,7 @@ export function ItemSheet({
         isPaid: item.isPaid ?? true,
         sellPlatform: item.salePlatform || item.sellPlatform || "",
         sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
+        accrualDate: item.accrualDate ? item.accrualDate.split("T")[0] : "",
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
       })
       // Limpiamos el archivo al editar otro producto
@@ -83,6 +86,7 @@ export function ItemSheet({
         isPaid: true,
         sellPlatform: "",
         sellDate: new Date().toISOString().split("T")[0],
+        accrualDate: "",
         sellPrice: "",
       })
       setFacturaFile(null)
@@ -145,10 +149,14 @@ export function ItemSheet({
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
         bodyData.sellPlatform = formData.sellPlatform || null
         bodyData.sellDate = formData.sellDate ? new Date(formData.sellDate).toISOString() : null
+        bodyData.accrualDate = formData.accrualDate
+          ? new Date(formData.accrualDate).toISOString()
+          : null
       } else {
         bodyData.sellPrice = null
         bodyData.sellPlatform = null
         bodyData.sellDate = null
+        bodyData.accrualDate = null
       }
 
       const res = await fetch(url, {
@@ -181,7 +189,7 @@ export function ItemSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:max-w-md overflow-y-auto bg-card border-l border-border text-card-foreground p-6">
+      <SheetContent className="w-full data-[side=right]:sm:max-w-[70vw] overflow-y-auto bg-zinc-950/1 backdrop-blur-xl border-l border-white/15 shadow-xl shadow-black/40 text-card-foreground p-6">
         <SheetHeader className="space-y-1 mb-6">
           <div className="flex items-center gap-2">
             <StatusBadge status={formData.status} />
@@ -345,20 +353,35 @@ export function ItemSheet({
             {/* SUBIDA DE FACTURA */}
             <div className="pt-2">
               <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
+                  id="factura-file"
                   disabled={isGuest}
                   type="file"
                   accept=".pdf,image/*"
                   onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
-                  className="bg-background text-foreground text-xs file:bg-muted file:text-foreground file:border-0 file:mr-4 file:px-3 file:py-1 file:rounded-md cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                  className="sr-only"
                 />
+                <label
+                  htmlFor="factura-file"
+                  className={`flex min-h-20 flex-1 items-center gap-3 rounded-lg border border-dashed border-border bg-background/60 px-4 transition-colors ${isGuest ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-emerald-500/50 hover:bg-emerald-500/5"}`}
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                    <Upload className="size-5" />
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm font-medium text-foreground">Seleccionar factura o ticket</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {facturaFile ? facturaFile.name : "PDF, JPG, PNG u otra imagen"}
+                    </span>
+                  </span>
+                </label>
                 {isEditing && item?.facturaUrl && (
                   <Button 
                     type="button"
                     variant="outline" 
                     size="sm"
-                    className="h-9 px-3 text-xs"
+                    className="min-h-20 px-5 text-xs"
                     onClick={() => window.open(item.facturaUrl, '_blank')}
                   >
                     Ver actual
@@ -410,6 +433,24 @@ export function ItemSheet({
                   placeholder="0.00"
                   className="bg-background text-foreground font-bold text-emerald-500 disabled:opacity-60"
                 />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Fecha de devengo
+                </label>
+                <Input
+                  disabled={isGuest}
+                  type="date"
+                  value={formData.accrualDate}
+                  onChange={(e) =>
+                    setFormData({ ...formData, accrualDate: e.target.value })
+                  }
+                  className="bg-background text-foreground disabled:opacity-60"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Opcional. Si la dejas vacía, se utilizará la fecha de venta como alternativa en el cálculo de DAC7.
+                </p>
               </div>
 
               {/* RESUMEN FINANCIERO EN TIEMPO REAL */}

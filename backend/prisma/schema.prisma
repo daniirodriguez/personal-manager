@@ -22,6 +22,7 @@ model Product {
   additionalPrice  Float?
   category         String?
   isPaid           Boolean?
+  isCollected      Boolean       @default(false)
   facturaUrl       String?
   
   // Aquí usamos el Enum que hemos creado abajo
@@ -41,6 +42,7 @@ model Product {
   sellPrice        Float?
   outboundCourier  String?   
   outboundTracking String?
+  accrualDate      DateTime?
 
   // DATOS FISCALES
   

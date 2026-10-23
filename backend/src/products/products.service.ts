@@ -10,7 +10,10 @@ export class ProductsService {
   create(createProductDto: CreateProductDto) {
     // Le decimos a Prisma que inserte los datos en la tabla
     return this.prisma.product.create({
-      data: createProductDto
+      data: {
+        ...createProductDto,
+        ...(createProductDto.status === 'VENDIDO' ? { isCollected: true } : {}),
+      }
     });
   }
 
@@ -28,7 +31,10 @@ export class ProductsService {
     // Le decimos a Prisma que busque el producto por ID y actualice solo los datos que le enviamos
     return this.prisma.product.update({
       where: { id },
-      data: updateProductDto,
+      data: {
+        ...updateProductDto,
+        ...(updateProductDto.status === 'VENDIDO' ? { isCollected: true } : {}),
+      },
     });
   }
 
