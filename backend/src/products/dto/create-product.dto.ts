@@ -1,5 +1,5 @@
-import { IsString, IsNumber, IsOptional, IsBoolean, IsDateString, IsEnum } from 'class-validator';
-import { ProductStatus } from '@prisma/client';
+import { IsString, IsNumber, IsOptional, IsBoolean, IsDateString, IsEnum, IsInt, Min, Max, } from 'class-validator';
+import { ProductStatus, FiscalRegime, ExportDestination, } from '@prisma/client';
 
 export class CreateProductDto {
   @IsString()
@@ -56,4 +56,19 @@ export class CreateProductDto {
   @IsString()
   @IsOptional()
   inboundTracking?: string;
+
+  // CONTROL DE DEVOLUCIONES
+  @IsBoolean()
+  @IsOptional()
+  returnEligible?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  receivedDate?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  @IsOptional()
+  returnWindowDays?: number;
 }

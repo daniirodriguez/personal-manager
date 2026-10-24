@@ -45,6 +45,9 @@ export function ItemSheet({
     sellDate: new Date().toISOString().split("T")[0],
     accrualDate: "",
     sellPrice: "",
+    returnEligible: false,
+    receivedDate: "",
+    returnWindowDays: "",
   })
 
   // Declaramos los estados de la factura SOLO UNA VEZ aquí
@@ -68,6 +71,13 @@ export function ItemSheet({
         sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
         accrualDate: item.accrualDate ? item.accrualDate.split("T")[0] : "",
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
+        returnEligible: item.returnEligible ?? false,
+        receivedDate: item.receivedDate
+          ? item.receivedDate.split("T")[0]
+          : "",
+        returnWindowDays: item.returnWindowDays != null
+          ? String(item.returnWindowDays)
+          : "",
       })
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
@@ -94,6 +104,43 @@ export function ItemSheet({
   }, [item, open])
 
   const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
+
+  const returnTrackingEnabled =
+  formData.returnEligible && formData.status !== "VENDIDO"
+
+  const calculateReturnDeadline = () => {
+    if (
+      !returnTrackingEnabled ||
+      !formData.receivedDate ||
+      !formData.returnWindowDays
+    ) {
+      return ""
+    }
+
+    const days = Number(formData.returnWindowDays)
+
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      return ""
+    }
+
+    const [year, month, day] = formData.receivedDate.split("-").map(Number)
+    const deadline = new Date(year, month - 1, day + days)
+
+    const formattedYear = deadline.getFullYear()
+    const formattedMonth = String(deadline.getMonth() + 1).padStart(2, "0")
+    const formattedDay = String(deadline.getDate()).padStart(2, "0")
+
+    return `${formattedYear}-${formattedMonth}-${formattedDay}`
+  }
+
+  const returnDeadline = calculateReturnDeadline()
+
+  const formatDate = (date: string) => {
+    if (!date) return "—"
+
+    const [year, month, day] = date.split("-")
+    return `${day}/${month}/${year}`
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -142,7 +189,14 @@ export function ItemSheet({
         additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
         isPaid: formData.isPaid,
         location: "CASA",
-        facturaUrl: finalFacturaUrl 
+        facturaUrl: finalFacturaUrl ,
+        returnEligible: returnTrackingEnabled,
+        receivedDate: returnTrackingEnabled && formData.receivedDate
+          ? new Date(`${formData.receivedDate}T12:00:00`).toISOString()
+          : null,
+        returnWindowDays: returnTrackingEnabled && formData.returnWindowDays
+          ? Number(formData.returnWindowDays)
+          : null,
       }
 
       if (showSellFields) {
@@ -350,9 +404,13 @@ export function ItemSheet({
               />
             </div>
             
+            
             {/* SUBIDA DE FACTURA */}
             <div className="pt-2">
-              <label className="text-xs font-medium text-muted-foreground block mb-1">Factura o Ticket de Compra</label>
+              <label className="text-xs font-medium text-muted-foreground block mb-1">
+                Factura o Ticket de Compra
+              </label>
+
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   id="factura-file"
@@ -362,33 +420,160 @@ export function ItemSheet({
                   onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
                   className="sr-only"
                 />
+
                 <label
                   htmlFor="factura-file"
-                  className={`flex min-h-20 flex-1 items-center gap-3 rounded-lg border border-dashed border-border bg-background/60 px-4 transition-colors ${isGuest ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-emerald-500/50 hover:bg-emerald-500/5"}`}
+                  className={`flex min-h-20 flex-1 items-center gap-3 rounded-lg border border-dashed border-border bg-background/60 px-4 transition-colors ${
+                    isGuest
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer hover:border-emerald-500/50 hover:bg-emerald-500/5"
+                  }`}
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                     <Upload className="size-5" />
                   </span>
+
                   <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-sm font-medium text-foreground">Seleccionar factura o ticket</span>
+                    <span className="text-sm font-medium text-foreground">
+                      Seleccionar factura o ticket
+                    </span>
+
                     <span className="truncate text-xs text-muted-foreground">
-                      {facturaFile ? facturaFile.name : "PDF, JPG, PNG u otra imagen"}
+                      {facturaFile
+                        ? facturaFile.name
+                        : "PDF, JPG, PNG u otra imagen"}
                     </span>
                   </span>
                 </label>
+
                 {isEditing && item?.facturaUrl && (
-                  <Button 
+                  <Button
                     type="button"
-                    variant="outline" 
+                    variant="outline"
                     size="sm"
                     className="min-h-20 px-5 text-xs"
-                    onClick={() => window.open(item.facturaUrl, '_blank')}
+                    onClick={() => window.open(item.facturaUrl, "_blank")}
                   >
                     Ver actual
                   </Button>
                 )}
               </div>
             </div>
+
+            {/* DEVOLUCIONES */}
+            <div className="space-y-3 pt-4 border-t border-border/50">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Devoluciones
+                </h3>
+
+                <p className="text-xs text-muted-foreground mt-1">
+                  Controla el plazo para devolver el artículo al proveedor.
+                </p>
+              </div>
+
+              <div
+                className={`flex items-center justify-between gap-4 p-3 rounded-lg bg-muted/40 border border-border/50 ${
+                  isGuest ? "opacity-60" : ""
+                }`}
+              >
+                <div>
+                  <span className="text-sm font-medium text-foreground block">
+                    Admite devolución
+                  </span>
+
+                  <span className="text-xs text-muted-foreground">
+                    Activar el seguimiento y los avisos por correo.
+                  </span>
+                </div>
+
+                <input
+                  type="checkbox"
+                  checked={returnTrackingEnabled}
+                  disabled={isGuest || formData.status === "VENDIDO"}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      returnEligible: e.target.checked,
+                    })
+                  }
+                  className="size-4 rounded border-input accent-emerald-500 cursor-pointer"
+                />
+              </div>
+
+              {returnTrackingEnabled && (
+                <div className="space-y-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 animate-in fade-in-50 duration-200">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">
+                        Fecha de recepción
+                      </label>
+
+                      <Input
+                        disabled={isGuest}
+                        type="date"
+                        value={formData.receivedDate}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            receivedDate: e.target.value,
+                          })
+                        }
+                        required={returnTrackingEnabled}
+                        className="bg-background text-foreground disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">
+                        Plazo (días)
+                      </label>
+
+                      <Input
+                        disabled={isGuest}
+                        type="number"
+                        min="1"
+                        max="365"
+                        step="1"
+                        value={formData.returnWindowDays}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            returnWindowDays: e.target.value,
+                          })
+                        }
+                        required={returnTrackingEnabled}
+                        placeholder="Ej. 30"
+                        className="bg-background text-foreground disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border/50 bg-background/70 p-3">
+                    <span className="text-xs text-muted-foreground block">
+                      Fecha límite de devolución
+                    </span>
+
+                    <span className="text-base font-bold text-emerald-500 block mt-1">
+                      {returnDeadline
+                        ? formatDate(returnDeadline)
+                        : "Introduce la fecha y un plazo válido"}
+                    </span>
+
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Recibirás avisos por correo 7 y 3 días antes de la fecha límite.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {formData.status === "VENDIDO" && (
+                <p className="text-xs text-muted-foreground">
+                  El seguimiento de devoluciones está desactivado para los productos vendidos.
+                </p>
+              )}
+            </div>
+
           </div>
 
           {/* VENTA (Si aplica) */}

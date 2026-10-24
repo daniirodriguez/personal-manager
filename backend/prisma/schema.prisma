@@ -44,8 +44,21 @@ model Product {
   outboundTracking String?
   accrualDate      DateTime?
 
+  // CONTROL DE DEVOLUCIONES
+  returnEligible       Boolean   @default(false)
+  receivedDate         DateTime?
+  returnWindowDays     Int?
+  returnDeadline       DateTime?
+  returnReminder7SentAt DateTime?
+  returnReminder3SentAt DateTime?
+
+  // DATOS DE VENTA Y ECONÓMICOS
+  salePayout           Float?
+  outboundShippingCost Float?
+
   // DATOS FISCALES
-  
+  fiscalRegime         FiscalRegime?
+  exportDestination    ExportDestination?
   
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -57,6 +70,23 @@ model User{
   password        String
   role            String        @default("GUEST")
   createdAt       DateTime      @default(now())
+}
+
+enum FiscalRegime {
+  REBU
+  GENERAL_21
+  GENERAL_10
+  INTRACOMUNITARIA
+  EXPORTACION
+}
+
+enum ExportDestination {
+  CANARIAS
+  CEUTA_MELILLA
+  UNION_EUROPEA
+  ESTADOS_UNIDOS
+  OTRO_PAIS
+  OTRO
 }
 
 // --- EL ENUM DE ESTADOS ---

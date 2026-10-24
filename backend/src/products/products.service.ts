@@ -1,19 +1,59 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateProductDto } from './dto/create-product.dto'
+import { CreateProductDto } from './dto/create-product.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
 
 
 @Injectable()
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
 
-  create(createProductDto: CreateProductDto) {
-    // Le decimos a Prisma que inserte los datos en la tabla
+  async create(createProductDto: CreateProductDto) {
+    const {
+      receivedDate,
+      returnWindowDays,
+      returnEligible,
+      ...productData
+    } = createProductDto;
+
+    const eligible = returnEligible ?? false;
+
+    if (
+      eligible &&
+      (!receivedDate || returnWindowDays == null)
+    ) {
+      throw new BadRequestException(
+        'Para activar las devoluciones debes indicar la fecha de recepción y los días disponibles.',
+      );
+    }
+
+    if (productData.status === 'VENDIDO' && eligible) {
+      throw new BadRequestException(
+        'No se puede activar el seguimiento de devoluciones en un producto vendido.',
+      );
+    }
+
+    const received = receivedDate ? new Date(receivedDate) : null;
+
+    const returnDeadline =
+      eligible && received && returnWindowDays != null
+        ? new Date(
+            received.getTime() +
+              returnWindowDays * 24 * 60 * 60 * 1000,
+          )
+        : null;
+
     return this.prisma.product.create({
       data: {
-        ...createProductDto,
-        ...(createProductDto.status === 'VENDIDO' ? { isCollected: true } : {}),
-      }
+        ...productData,
+        returnEligible: eligible,
+        receivedDate: received,
+        returnWindowDays: eligible ? returnWindowDays : null,
+        returnDeadline,
+        ...(productData.status === 'VENDIDO'
+          ? { isCollected: true }
+          : {}),
+      },
     });
   }
 
@@ -27,13 +67,94 @@ export class ProductsService {
     });
   }
 
-  update(id: string, updateProductDto: any) {
-    // Le decimos a Prisma que busque el producto por ID y actualice solo los datos que le enviamos
+  async update(id: string, updateProductDto: UpdateProductDto) {
+    const current = await this.prisma.product.findUnique({
+      where: { id },
+    });
+
+    if (!current) {
+      throw new BadRequestException('El producto no existe.');
+    }
+
+    const {
+      receivedDate,
+      returnWindowDays,
+      returnEligible,
+      ...productData
+    } = updateProductDto;
+
+    const becomingSold =
+      productData.status === 'VENDIDO';
+
+    const receivedDateChanged =
+      receivedDate !== undefined;
+
+    const windowDaysChanged =
+      returnWindowDays !== undefined;
+
+    const eligibilityChanged =
+      returnEligible !== undefined;
+
+    const effectiveEligible = becomingSold
+      ? false
+      : returnEligible ?? current.returnEligible;
+
+    const effectiveReceivedDate = receivedDateChanged
+      ? receivedDate
+        ? new Date(receivedDate)
+        : null
+      : current.receivedDate;
+
+    const effectiveWindowDays = windowDaysChanged
+      ? returnWindowDays ?? null
+      : current.returnWindowDays;
+
+    if (
+      effectiveEligible &&
+      (!effectiveReceivedDate || effectiveWindowDays == null)
+    ) {
+      throw new BadRequestException(
+        'Para activar las devoluciones debes indicar la fecha de recepción y los días disponibles.',
+      );
+    }
+
+    const returnDeadline =
+      effectiveEligible &&
+      effectiveReceivedDate &&
+      effectiveWindowDays != null
+        ? new Date(
+            effectiveReceivedDate.getTime() +
+              effectiveWindowDays * 24 * 60 * 60 * 1000,
+          )
+        : null;
+
+    const returnDataChanged =
+      receivedDateChanged ||
+      windowDaysChanged ||
+      eligibilityChanged;
+
     return this.prisma.product.update({
       where: { id },
       data: {
-        ...updateProductDto,
-        ...(updateProductDto.status === 'VENDIDO' ? { isCollected: true } : {}),
+        ...productData,
+        returnEligible: effectiveEligible,
+        receivedDate: effectiveReceivedDate,
+        returnWindowDays: effectiveEligible
+          ? effectiveWindowDays
+          : null,
+        returnDeadline,
+        ...(becomingSold
+          ? {
+              isCollected: true,
+              returnReminder7SentAt: null,
+              returnReminder3SentAt: null,
+            }
+          : returnDataChanged
+            ? {
+                returnReminder7SentAt: null,
+                returnReminder3SentAt: null,
+              }
+            : {}),
       },
     });
   }
