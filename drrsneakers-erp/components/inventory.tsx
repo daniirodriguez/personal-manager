@@ -62,7 +62,7 @@ function fmt(n: number | null) {
   }).format(n)
 }
 
-const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO"]
+const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCION"]
 
 export function Inventory() {
   const [userRole, setUserRole] = useState<string>('guest')

@@ -29,6 +29,11 @@ export const statusConfig: Record<
     text: "#16a34a",
     border: "rgba(34,197,94,0.3)",
   },
+  DEVOLUCION: {
+    bg: "rgba(239,68,68,0.12)",
+    text: "#dc2626",
+    border: "rgba(239,68,68,0.3)",
+  },
 }
 
 interface StatusBadgeProps {
@@ -61,6 +66,11 @@ export function StatusBadge({ status }: { status: string }) {
       label: "Vendido", 
       dotColor: "bg-emerald-400", 
       bgClass: "bg-emerald-500/10 text-emerald-300 border-emerald-500/20" 
+    },
+    DEVOLUCION: { 
+      label: "Devolución", 
+      dotColor: "bg-red-400", 
+      bgClass: "bg-red-500/10 text-red-300 border-red-500/20" 
     },
   }
 

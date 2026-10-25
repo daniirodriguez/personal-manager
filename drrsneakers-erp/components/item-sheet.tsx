@@ -118,7 +118,7 @@ export function ItemSheet({
     }
   }, [item, open])
 
-  const showSellFields = formData.status !== "DISPONIBLE" && formData.status !== "RESERVA"
+  const showSellFields = !["DISPONIBLE", "RESERVA", "DEVOLUCION"].includes(formData.status)
 
   const returnTrackingEnabled =
   formData.returnEligible && formData.status !== "VENDIDO"
@@ -222,12 +222,12 @@ export function ItemSheet({
             ? Number(formData.outboundShippingCost)
             : null,
 
-        fiscalRegime: showSellFields
+        fiscalRegime: showSellFields && formData.paymentMethod !== "EFECTIVO"
           ? formData.fiscalRegime || null
           : null,
 
         exportDestination:
-          showSellFields && formData.fiscalRegime === "EXPORTACION"
+          showSellFields && formData.paymentMethod !== "EFECTIVO" && formData.fiscalRegime === "EXPORTACION"
             ? formData.exportDestination || null
             : null,
       }
@@ -269,10 +269,79 @@ export function ItemSheet({
 
   const pPrice = parseFloat(formData.purchasePrice) || 0
   const eCost = parseFloat(formData.additionalPrice) || 0
-  const totalCost = pPrice + eCost
+  const shippingCost = parseFloat(formData.outboundShippingCost) || 0
+  const totalCost = pPrice + eCost + shippingCost
   const sPrice = parseFloat(formData.sellPrice) || 0
-  const profit = showSellFields && formData.sellPrice ? sPrice - totalCost : null
-  const roi = showSellFields && formData.sellPrice && totalCost > 0 ? (profit! / totalCost) * 100 : null
+  const isReturnInProgress = formData.status === "DEVOLUCION"
+  const expectedRefund = pPrice
+  const profit = !isReturnInProgress && showSellFields && formData.sellPrice !== "" ? sPrice - totalCost : null
+  const roi = !isReturnInProgress && showSellFields && formData.sellPrice !== "" && totalCost > 0 ? (profit! / totalCost) * 100 : null
+
+  // Estimación orientativa del IVA de la venta a partir del precio final introducido.
+  // En régimen general no se descuenta IVA soportado porque el formulario no registra
+  // qué parte de la compra es deducible ni dispone del desglose de la factura.
+  const vatCalculation = (() => {
+    if (!showSellFields || formData.sellPrice === "") {
+      return null
+    }
+
+    // Convención operativa solicitada para el ERP: cobros en efectivo se muestran
+    // sin desglose de IVA y el beneficio se calcula como venta menos costes registrados.
+    // El medio de cobro, por sí solo, no determina legalmente el régimen de IVA.
+    if (formData.paymentMethod === "EFECTIVO") {
+      return {
+        vat: 0,
+        description: "IVA desglosado (criterio interno para efectivo)",
+        warning: "Según el criterio configurado en este ERP, el cobro en efectivo se muestra con IVA desglosado de 0 €. Recuerda que fiscalmente pagar en efectivo no exime por sí solo de aplicar el IVA que corresponda.",
+        netProfit: sPrice - totalCost,
+      }
+    }
+
+    if (!formData.fiscalRegime) return null
+
+    let vat = 0
+    let description = ""
+    let warning = ""
+
+    switch (formData.fiscalRegime) {
+      case "REBU": {
+        const positiveMargin = Math.max(0, sPrice - pPrice)
+        vat = positiveMargin * (21 / 121)
+        description = "IVA incluido en el margen REBU (21 %)"
+        warning = "En REBU el IVA se calcula sobre el margen positivo de la operación, no sobre el precio total de venta."
+        break
+      }
+      case "GENERAL_21":
+        vat = sPrice * (21 / 121)
+        description = "IVA incluido en el precio de venta (21 %)"
+        warning = "Estimación sin descontar IVA soportado deducible de la compra. El resultado real puede ser menor si tienes una factura con IVA deducible."
+        break
+      case "GENERAL_10":
+        vat = sPrice * (10 / 110)
+        description = "IVA incluido en el precio de venta (10 %)"
+        warning = "Estimación sin descontar IVA soportado deducible de la compra. El resultado real puede ser menor si tienes una factura con IVA deducible."
+        break
+      case "INTRACOMUNITARIA":
+        vat = 0
+        description = "IVA de venta estimado"
+        warning = "Se muestra 0 € como estimación provisional. El tratamiento depende del tipo de operación, del cliente y de las obligaciones aplicables."
+        break
+      case "EXPORTACION":
+        vat = 0
+        description = "IVA de venta estimado"
+        warning = "Se muestra 0 € como estimación provisional. La exención depende de que la operación y su documentación cumplan los requisitos fiscales."
+        break
+      default:
+        return null
+    }
+
+    return {
+      vat,
+      description,
+      warning,
+      netProfit: sPrice - totalCost - vat,
+    }
+  })()
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -361,9 +430,23 @@ export function ItemSheet({
                   <option value="ENVIO">ENVÍO</option>
                   <option value="PENDIENTE">PENDIENTE</option>
                   <option value="VENDIDO">VENDIDO</option>
+                  <option value="DEVOLUCION">DEVOLUCIÓN</option>
                 </select>
               </div>
             </div>
+            {isReturnInProgress && (
+              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium text-red-600 dark:text-red-400">Devolución en trámite</span>
+                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-600 dark:text-red-400">DEVOLUCIÓN</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Dinero pendiente de recuperar</span>
+                  <span className="text-lg font-bold tabular-nums text-red-600 dark:text-red-400">{expectedRefund.toFixed(2)} €</span>
+                </div>
+                <p className="text-xs text-muted-foreground">Se toma el precio de compra como importe que esperas recuperar. No se registra como venta y el beneficio y el ROI se muestran como guiones.</p>
+              </div>
+            )}
           </div>
 
           {/* COMPRA */}
@@ -631,7 +714,10 @@ export function ItemSheet({
                       setFormData({
                         ...formData,
                         paymentMethod,
-                        // Al seleccionar efectivo, la plataforma queda fijada automáticamente.
+                        // En este ERP, el efectivo no utiliza desglose fiscal por régimen.
+                        // Al volver a plataforma se deberá seleccionar el régimen de nuevo.
+                        fiscalRegime: paymentMethod === "EFECTIVO" ? "" : formData.fiscalRegime,
+                        exportDestination: paymentMethod === "EFECTIVO" ? "" : formData.exportDestination,
                         sellPlatform: paymentMethod === "EFECTIVO" ? "Efectivo" : (formData.sellPlatform === "Efectivo" ? "" : formData.sellPlatform),
                       })
                     }}
@@ -737,7 +823,7 @@ export function ItemSheet({
 
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
                   <span className="text-[10px] text-muted-foreground block uppercase">
-                    Beneficio
+                    Beneficio antes de IVA
                   </span>
                   <span
                     className={`text-sm font-bold ${
@@ -770,13 +856,13 @@ export function ItemSheet({
                 </div>
               </div>
 
-              {/* Régimen fiscal */}
+              {/* Régimen fiscal: no editable cuando el medio de cobro es efectivo */}
               <div>
                 <label className="text-xs font-medium text-muted-foreground block mb-1">
                   Régimen fiscal
                 </label>
                 <select
-                  value={formData.fiscalRegime}
+                  value={formData.paymentMethod === "EFECTIVO" ? "" : formData.fiscalRegime}
                   onChange={(e) =>
                     setFormData({
                       ...formData,
@@ -787,10 +873,10 @@ export function ItemSheet({
                           : "",
                     })
                   }
-                  disabled={isGuest}
+                  disabled={isGuest || formData.paymentMethod === "EFECTIVO"}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
                 >
-                  <option value="">Seleccionar régimen fiscal</option>
+                  <option value="">{formData.paymentMethod === "EFECTIVO" ? "No aplicable según criterio de efectivo" : "Seleccionar régimen fiscal"}</option>
                   <option value="REBU">REBU</option>
                   <option value="GENERAL_21">Régimen general — 21 %</option>
                   <option value="GENERAL_10">Régimen general — 10 %</option>
@@ -800,7 +886,7 @@ export function ItemSheet({
               </div>
 
               {/* Destino: solo aparece en exportaciones */}
-              {formData.fiscalRegime === "EXPORTACION" && (
+              {formData.paymentMethod !== "EFECTIVO" && formData.fiscalRegime === "EXPORTACION" && (
                 <div>
                   <label className="text-xs font-medium text-muted-foreground block mb-1">
                     Destino de exportación
@@ -824,6 +910,71 @@ export function ItemSheet({
                     <option value="OTRO_PAIS">Otro país</option>
                     <option value="OTRO">Otro destino</option>
                   </select>
+                </div>
+              )}
+
+              {/* Desglose fiscal y beneficio estimado tras IVA */}
+              {showSellFields && formData.sellPrice !== "" && (
+                <div className="mt-4 rounded-xl border border-border/60 bg-muted/20 p-4 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-foreground">Desglose de la venta</h4>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {formData.paymentMethod === "EFECTIVO"
+                        ? "Cobro en efectivo: se aplica el criterio interno de mostrar IVA desglosado a 0 € y beneficio tras costes registrados."
+                        : "Cálculo automático según el régimen fiscal seleccionado."}
+                    </p>
+                  </div>
+
+                  {!vatCalculation ? (
+                    <p className="text-sm text-muted-foreground">
+                      Selecciona un régimen fiscal para calcular el IVA estimado y el beneficio después de IVA.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-muted-foreground">Precio de venta</span>
+                          <span className="font-medium tabular-nums">{sPrice.toFixed(2)} €</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-muted-foreground">Coste de compra</span>
+                          <span className="font-medium tabular-nums">−{pPrice.toFixed(2)} €</span>
+                        </div>
+                        {eCost > 0 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-muted-foreground">Costes adicionales</span>
+                            <span className="font-medium tabular-nums">−{eCost.toFixed(2)} €</span>
+                          </div>
+                        )}
+                        {shippingCost > 0 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-muted-foreground">Envío asumido por ti</span>
+                            <span className="font-medium tabular-nums">−{shippingCost.toFixed(2)} €</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2">
+                          <span className="text-muted-foreground">{vatCalculation.description}</span>
+                          <span className="font-medium tabular-nums">−{vatCalculation.vat.toFixed(2)} €</span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-border/60 bg-background/70 p-3">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-sm font-medium">Beneficio estimado después de IVA</span>
+                          <span className={`text-lg font-bold tabular-nums ${vatCalculation.netProfit >= 0 ? "text-emerald-500" : "text-red-500"}`}>
+                            {vatCalculation.netProfit.toFixed(2)} €
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                          Incluye los costes registrados y resta el IVA estimado de la venta. No incluye IRPF ni comisiones que no estén reflejadas en los costes.
+                        </p>
+                      </div>
+
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        {vatCalculation.warning}
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
             </div>

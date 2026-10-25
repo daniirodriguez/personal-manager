@@ -5,13 +5,12 @@ import { useState, useEffect, useMemo } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
-import { Calculator, Calendar as CalendarIcon, TrendingDown } from "lucide-react"
+import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 // Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
 import { ChartConfig, ChartContainer } from "@/components/ui/chart" 
 import { Badge } from "@/components/ui/badge"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts"
 import { Wallet, ArrowUpCircle, ArrowDownCircle, TrendingUp, Percent, ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -21,15 +20,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 
 function fmt(n: number) {
   return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
 }
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" })
-}
+// Fecha de alta como autónomo: las operaciones anteriores no entran en la revisión fiscal.
+const BUSINESS_START_DATE = new Date(2026, 8, 28)
 
 const barChartConfig = {
   profit: { label: "Beneficio", color: "#22c55e" },
@@ -38,27 +37,28 @@ const barChartConfig = {
 // --- AQUÍ ESTÁ LA MAGIA PARA EL GRÁFICO ---
 // Creamos una etiqueta personalizada para el eje X
 const CustomXAxisTick = ({ x, y, payload, data }: any) => {
-  // Buscamos el mes correspondiente en los datos
-  const mesData = data.find((item: any) => item.month === payload.value);
-  // Obtenemos el beneficio y forzamos a que tenga 2 decimales
-  const valor = mesData && mesData.profit
+  const mesData = data.find((item: any) => item.month === payload.value)
+  const valor = mesData && Number.isFinite(mesData.profit)
     ? Number(mesData.profit).toFixed(2)
-    : "0.00";
+    : "0.00"
+  const hasNetProfit = mesData?.netProfit !== null && mesData?.netProfit !== undefined && Number.isFinite(Number(mesData.netProfit))
 
   return (
     <g transform={`translate(${x},${y})`}>
-      {/* Primera línea: Nombre del mes */}
-      <text x={0} y={0} dy={16} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize={12}>
+      <text x={0} y={0} dy={14} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize={12}>
         {payload.value}
       </text>
-      {/* Segunda línea: Cantidad numérica debajo (sin la palabra beneficio) */}
-      <text x={0} y={0} dy={32} textAnchor="middle" fill="var(--color-foreground)" fontSize={12} fontWeight="bold">
+      <text x={0} y={0} dy={30} textAnchor="middle" fill="var(--color-foreground)" fontSize={11} fontWeight="600">
         {valor} €
       </text>
+      {hasNetProfit && (
+        <text x={0} y={0} dy={44} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize={10} fontStyle="italic" fontWeight="300">
+          Neto: {Number(mesData.netProfit).toFixed(2)} €
+        </text>
+      )}
     </g>
-  );
-};
-// -------------------------------------------
+  )
+}
 
 export function Dashboard() {
   const [products, setProducts] = useState<any[]>([])
@@ -69,6 +69,9 @@ export function Dashboard() {
   })
 
   const [selectedPlatform, setSelectedPlatform] = useState<string>("")
+  const now = new Date()
+  const [ivaYear, setIvaYear] = useState(String(now.getFullYear()))
+  const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
   const platforms = Array.from(new Set(products.map(p => p.sellPlatform).filter(Boolean))).sort()
 
   useEffect(() => {
@@ -135,8 +138,8 @@ export function Dashboard() {
     .reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
 
   const cobrosPendientes = filteredProducts
-    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && !p.isCollected && p.sellPrice != null)
-    .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
+    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO' || p.status === 'DEVOLUCIÓN') && !p.isCollected && p.sellPrice != null)
+    .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0 ), 0)
 
   const facturacionTotal = filteredProducts
     .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
@@ -144,25 +147,75 @@ export function Dashboard() {
       return sum + (parseFloat(p.sellPrice) || 0)
     }, 0)
 
-  const beneficioBruto = filteredProducts
-    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
-    .reduce((sum, p) => {
-      const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
-      return sum + ((parseFloat(p.sellPrice) || 0) - cost)
-    }, 0)
+  const salesInFilteredPeriod = filteredProducts.filter(
+    (p) => ["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) && p.sellPrice != null,
+  )
 
-  // Modificar
+  // Beneficio operativo: no usamos salePayout para evitar restar comisiones dos veces.
+  // Solo descontamos costes de envío de salida cuando se han registrado explícitamente.
+  const beneficioBruto = salesInFilteredPeriod.reduce((sum, p) => {
+    const cost = (Number(p.purchasePrice) || 0) + (Number(p.additionalPrice) || 0)
+    const shipping = Number(p.outboundShippingCost) || 0
+    return sum + ((Number(p.sellPrice) || 0) - cost - shipping)
+  }, 0)
 
-  const beneficioNeto = filteredProducts
-    .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
-    .reduce((sum, p) => {
-      const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
-      return sum + ((parseFloat(p.sellPrice) || 0) - cost)
-    }, 0)
-
-  const soldItems = filteredProducts.filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE') && p.sellPrice != null)
-  const costeTotalSalidas = soldItems.reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
+  const costeTotalSalidas = salesInFilteredPeriod.reduce(
+    (sum, p) => sum + (Number(p.purchasePrice) || 0) + (Number(p.additionalPrice) || 0) + (Number(p.outboundShippingCost) || 0),
+    0,
+  )
   const roiMedio = costeTotalSalidas > 0 ? (beneficioBruto / costeTotalSalidas) * 100 : 0
+
+  // Estimación sencilla para control de caja. No sustituye la liquidación del gestor.
+  // El periodo se controla con los selectores de trimestre y año compartidos con la tarjeta fiscal.
+  const fiscalYear = Number(ivaYear)
+  const quarterStartMonth = (Number(ivaQuarter) - 1) * 3
+  const ivaStart = new Date(fiscalYear, quarterStartMonth, 1)
+  const ivaEnd = new Date(fiscalYear, quarterStartMonth + 3, 1)
+
+  const ivaQuarterSales = products.filter((p) => {
+    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !p.sellDate) return false
+    const saleDate = new Date(p.sellDate)
+    // Solo operaciones desde el alta como autónomo y dentro del trimestre seleccionado.
+    return saleDate >= BUSINESS_START_DATE && saleDate >= ivaStart && saleDate < ivaEnd
+  })
+
+  const rebusSales = ivaQuarterSales.filter((p) => !p.fiscalRegime || p.fiscalRegime === "REBU")
+  const vatNeedsReview = ivaQuarterSales.filter((p) => p.fiscalRegime && p.fiscalRegime !== "REBU")
+
+  // Revisión necesaria: operaciones desde el alta que siguen sin régimen fiscal indicado.
+  // Los registros anteriores al 28/09/2026 se consideran anteriores al inicio de actividad.
+  const purchasesNeedsReview = products.filter((p) => {
+    if (!p.purchaseDate || p.fiscalRegime) return false
+    return new Date(p.purchaseDate) >= BUSINESS_START_DATE
+  })
+  const salesNeedsReview = products.filter((p) => {
+    if (!p.sellDate || p.sellPrice == null || p.fiscalRegime) return false
+    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status)) return false
+    return new Date(p.sellDate) >= BUSINESS_START_DATE
+  })
+  const reviewCount = purchasesNeedsReview.length + salesNeedsReview.length
+  const reviewPurchaseTotal = purchasesNeedsReview.reduce(
+    (sum, p) => sum + (Number(p.purchasePrice) || 0) + (Number(p.additionalPrice) || 0), 0,
+  )
+  const reviewSalesTotal = salesNeedsReview.reduce((sum, p) => sum + (Number(p.sellPrice) || 0), 0)
+  const ivaRebuEstimado = rebusSales.reduce((sum, p) => {
+    const margin = (Number(p.sellPrice) || 0) - (Number(p.purchasePrice) || 0)
+    return sum + (margin > 0 ? margin * 21 / 121 : 0)
+  }, 0)
+
+  // El modelo 130 se calcula sobre el rendimiento acumulado del año y se regulariza
+  // con pagos anteriores. Como el ERP no registra esos pagos, mostramos el 20% orientativo
+  // antes de descontarlos, hasta el final del trimestre seleccionado.
+  const yearToQuarterSales = products.filter((p) => {
+    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !p.sellDate) return false
+    const saleDate = new Date(p.sellDate)
+    return saleDate >= BUSINESS_START_DATE && saleDate >= new Date(fiscalYear, 0, 1) && saleDate < ivaEnd
+  })
+  const beneficioAcumuladoPeriodo = yearToQuarterSales.reduce((sum, p) =>
+    sum + (Number(p.sellPrice) || 0) - (Number(p.purchasePrice) || 0) - (Number(p.additionalPrice) || 0) - (Number(p.outboundShippingCost) || 0), 0)
+    
+  const modelo130Orientativo = Math.max(0, beneficioAcumuladoPeriodo) * 0.20
+  const dineroEstimadoPagar = ivaRebuEstimado + modelo130Orientativo
 
   const dynamicChartData = useMemo(() => {
     // CAMBIO: Ahora usa chartEndDate en lugar de new Date()
@@ -177,7 +230,9 @@ export function Dashboard() {
         label: format(d, 'MMM', { locale: es }), 
         year: d.getFullYear(),
         monthIndex: d.getMonth(),
-        profit: 0
+        profit: 0,
+        // Se mostrará solo cuando exista una estimación neta fiscal fiable para ese mes.
+        netProfit: null as number | null,
       })
     }
 
@@ -191,14 +246,17 @@ export function Dashboard() {
         
         if (bucket) {
           const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
-          bucket.profit += (parseFloat(p.sellPrice) - cost)
+          bucket.profit += (parseFloat(p.sellPrice) - cost - (Number(p.outboundShippingCost) || 0))
         }
       }
     })
 
+    // Neto meramente orientativo: aplica una provisión del 20%, no calcula el IRPF definitivo.
     return buckets.map(b => ({
       month: b.label.charAt(0).toUpperCase() + b.label.slice(1),
-      profit: b.profit
+      profit: b.profit,
+      // Solo mostramos el neto estimado en meses con operaciones registradas.
+      netProfit: b.profit !== 0 ? b.profit * 0.8 : null,
     }))
   // CAMBIO: Añadimos chartEndDate al array de dependencias al final
   }, [products, chartEndDate])
@@ -221,21 +279,11 @@ export function Dashboard() {
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
     { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
     { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
-    { title: "Beneficio bruto", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
-    { title: "Beneficio neto", value: fmt(beneficioNeto), icon: TrendingDown, sub: "a"},
+    { title: "Beneficio operativo", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
+    { title: "Coste de ventas", value: fmt(costeTotalSalidas), icon: TrendingDown, sub: "Compra + extras + envío registrado"},
   ]
 
-  const movementsData = [...filteredProducts].sort((a, b) => {
-    const dateA = new Date(a.purchaseDate).getTime()
-    const dateB = new Date(b.purchaseDate).getTime()
-    return dateB - dateA
-  }).slice(0, 5).map((p) => ({
-    id: p.id,
-    description: p.name,
-    type: (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null ? 'sale' : 'purchase',
-    date: p.purchaseDate ? p.purchaseDate.split('T')[0] : new Date().toISOString().split('T')[0],
-    amount: p.sellPrice ? parseFloat(p.sellPrice) : -((p.purchasePrice || 0) + (p.additionalPrice || 0))
-  }))
+
 
   // --- LÓGICA DAC7 ---
   const currentYear = new Date().getFullYear()
@@ -356,7 +404,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         {kpis.map(({ title, value, icon: Icon, sub }) => (
           <Card key={title} className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
             <CardHeader className="pb-2 pt-5 px-5">
@@ -372,6 +420,95 @@ export function Dashboard() {
           </Card>
         ))}
       </div>
+
+      {/* ESTIMACIÓN FISCAL SENCILLA */}
+      <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
+        <CardHeader className="px-6 pt-6 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-primary/10 p-2 text-primary"><ReceiptText className="size-5" /></div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Estimación fiscal</CardTitle>
+              <p className="text-sm text-muted-foreground mt-1">Una orientación de cuánto reservar para impuestos en el periodo seleccionado.</p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Select value={ivaQuarter} onValueChange={setIvaQuarter}>
+              <SelectTrigger className="w-[130px] bg-background"><SelectValue placeholder="Trimestre" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">1.º trimestre</SelectItem>
+                <SelectItem value="2">2.º trimestre</SelectItem>
+                <SelectItem value="3">3.º trimestre</SelectItem>
+                <SelectItem value="4">4.º trimestre</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={ivaYear} onValueChange={setIvaYear}>
+              <SelectTrigger className="w-[110px] bg-background"><SelectValue placeholder="Año" /></SelectTrigger>
+              <SelectContent>
+                {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((year) => (
+                  <SelectItem key={year} value={String(year)}>{year}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent className="px-6 pb-6">
+          <div className="rounded-xl border border-border/60 bg-background/50 p-5">
+            <p className="text-sm text-muted-foreground">Dinero estimado a pagar / reservar</p>
+            <p className="text-3xl font-bold tracking-tight mt-2">{fmt(dineroEstimadoPagar)}</p>
+            <p className="text-xs text-muted-foreground mt-2">
+              Incluye IVA REBU estimado del trimestre ({fmt(ivaRebuEstimado)}) y una provisión orientativa del modelo 130 ({fmt(modelo130Orientativo)}).
+            </p>
+          </div>
+          <div className="flex items-start gap-2 mt-4 text-xs text-muted-foreground leading-relaxed">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            <p>
+              Es una estimación simplificada para controlar tu caja, no una liquidación exacta ni una estimación de devoluciones. Solo considera ventas desde el 28/09/2026. El IVA mostrado se calcula sobre el margen positivo de las ventas REBU; {vatNeedsReview.length > 0 ? `${vatNeedsReview.length} venta(s) del periodo tienen otro régimen fiscal y no están incluidas.` : "los productos con otro régimen fiscal no están incluidos en este cálculo."} El modelo 130 se aproxima al 20% del beneficio registrado acumulado hasta el trimestre seleccionado, sin descontar pagos anteriores ni incluir gastos generales, retenciones u otros ajustes. Contrasta el importe real con tu gestor.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* REVISIÓN NECESARIA: solo operaciones posteriores al alta */}
+      <Card className="border border-amber-500/30 bg-card/40 shadow-sm rounded-xl">
+        <CardHeader className="px-6 pt-5 pb-3">
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-amber-500/10 p-2 text-amber-600">
+              <AlertTriangle className="size-5" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Revisión necesaria</CardTitle>
+              <p className="text-sm text-muted-foreground mt-1">
+                Compras y ventas desde el 28 de septiembre de 2026 que todavía no tienen régimen fiscal indicado.
+                Los registros anteriores a esa fecha no se incluyen aquí.
+              </p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="px-6 pb-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-lg border border-border/60 bg-background/50 p-4">
+              <p className="text-xs text-muted-foreground">Operaciones por revisar</p>
+              <p className="text-2xl font-bold mt-1">{reviewCount}</p>
+              <p className="text-xs text-muted-foreground mt-1">Compras + ventas</p>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-background/50 p-4">
+              <p className="text-xs text-muted-foreground">Compras por revisar</p>
+              <p className="text-2xl font-bold mt-1">{purchasesNeedsReview.length}</p>
+              <p className="text-xs text-muted-foreground mt-1">Coste registrado: {fmt(reviewPurchaseTotal)}</p>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-background/50 p-4">
+              <p className="text-xs text-muted-foreground">Ventas por revisar</p>
+              <p className="text-2xl font-bold mt-1">{salesNeedsReview.length}</p>
+              <p className="text-xs text-muted-foreground mt-1">Importe registrado: {fmt(reviewSalesTotal)}</p>
+            </div>
+          </div>
+          {reviewCount === 0 && (
+            <p className="text-xs text-muted-foreground mt-3">
+              No hay compras ni ventas posteriores al alta pendientes de revisar por este criterio.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="lg:col-span-2 border border-border/50 bg-card/40 shadow-sm rounded-xl">
@@ -404,7 +541,7 @@ export function Dashboard() {
             </div>
           </CardHeader>
           <CardContent className="px-6 pb-6">
-            <ChartContainer config={barChartConfig} className="h-56 w-full mt-4">
+            <ChartContainer config={barChartConfig} className="h-64 w-full mt-4">
               <BarChart data={dynamicChartData} barSize={32}>
                 <CartesianGrid vertical={false} stroke="var(--color-border)" strokeDasharray="3 3" opacity={0.5} />
                 {/* Aquí hemos enlazado nuestra etiqueta personalizada */}
@@ -414,7 +551,7 @@ export function Dashboard() {
                   axisLine={false} 
                   tickLine={false} 
                   tick={<CustomXAxisTick data={dynamicChartData} />} 
-                  height={60}
+                  height={72}
                 />
                 <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-muted-foreground)" }} tickFormatter={(v) => `${v} €`} dx={-10} />
                 {/* La línea del ChartTooltip que abría el recuadro negro ha sido eliminada */}
@@ -461,49 +598,6 @@ export function Dashboard() {
         </Card>
       </div>
 
-      <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
-        <CardHeader className="px-6 pt-6 pb-4">
-          <CardTitle className="text-base font-semibold text-foreground">Últimos movimientos</CardTitle>
-          <p className="text-sm text-muted-foreground">Actividad en el rango seleccionado</p>
-        </CardHeader>
-        <CardContent className="px-0 pb-2">
-          <Table>
-            <TableHeader className="bg-transparent hover:bg-transparent border-t border-border/50">
-              <TableRow className="border-border/50 hover:bg-transparent">
-                <TableHead className="w-[45%] text-xs font-bold text-foreground px-6">Artículo</TableHead>
-                <TableHead className="text-xs font-bold text-foreground">Estado</TableHead>
-                <TableHead className="text-xs font-bold text-foreground">Fecha</TableHead>
-                <TableHead className="text-xs font-bold text-foreground text-right px-6">Importe</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {movementsData.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center py-6 text-muted-foreground text-sm">
-                    No hay movimientos en estas fechas.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                movementsData.map((m) => (
-                  <TableRow key={m.id} className="border-border/30 hover:bg-muted/30">
-                    <TableCell className="font-semibold text-sm px-6 py-4">{m.description}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-xs bg-muted/30 font-medium">
-                        {m.type === 'sale' ? 'Venta' : 'Compra'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{fmtDate(m.date)}</TableCell>
-                    <TableCell className={`text-sm font-bold text-right tabular-nums px-6 ${m.amount > 0 ? "text-emerald-500" : "text-foreground"}`}>
-                      {m.amount > 0 ? "+" : ""}{fmt(m.amount)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-            
       {/* SECCIÓN DAC7 */}
       <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
         <CardHeader className="px-6 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

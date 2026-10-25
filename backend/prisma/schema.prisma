@@ -95,5 +95,6 @@ enum ProductStatus {
   ENVIO                   // Cuando lo tienes que enviar
   PENDIENTE               // Vendido pero el dinero aún no ha llegado
   VENDIDO                 // Dinero en cuenta y proceso cerrado
+  DEVOLUCION              // Devolución en trámite; pendiente de recuperar el importe de compra
   RESERVA                 // Reservas TCG
 }
