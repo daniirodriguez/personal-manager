@@ -42,12 +42,17 @@ export function ItemSheet({
     additionalPrice: "",
     isPaid: true,
     sellPlatform: "",
+    paymentMethod: "PLATAFORMA",
     sellDate: new Date().toISOString().split("T")[0],
     accrualDate: "",
     sellPrice: "",
     returnEligible: false,
     receivedDate: "",
     returnWindowDays: "",
+    salePayout: "",
+    outboundShippingCost: "",
+    fiscalRegime: "",
+    exportDestination: "",
   })
 
   // Declaramos los estados de la factura SOLO UNA VEZ aquí
@@ -68,6 +73,7 @@ export function ItemSheet({
         additionalPrice: item.extraCosts !== undefined ? String(item.extraCosts) : item.additionalPrice ? String(item.additionalPrice) : "",
         isPaid: item.isPaid ?? true,
         sellPlatform: item.salePlatform || item.sellPlatform || "",
+        paymentMethod: (item.salePlatform || item.sellPlatform || "").toLowerCase() === "efectivo" ? "EFECTIVO" : "PLATAFORMA",
         sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
         accrualDate: item.accrualDate ? item.accrualDate.split("T")[0] : "",
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
@@ -78,6 +84,14 @@ export function ItemSheet({
         returnWindowDays: item.returnWindowDays != null
           ? String(item.returnWindowDays)
           : "",
+        salePayout:
+          item.salePayout != null ? String(item.salePayout) : "",
+        outboundShippingCost:
+          item.outboundShippingCost != null
+            ? String(item.outboundShippingCost)
+            : "",
+        fiscalRegime: item.fiscalRegime || "",
+        exportDestination: item.exportDestination || "",
       })
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
@@ -95,6 +109,7 @@ export function ItemSheet({
         additionalPrice: "",
         isPaid: true,
         sellPlatform: "",
+        paymentMethod: "PLATAFORMA",
         sellDate: new Date().toISOString().split("T")[0],
         accrualDate: "",
         sellPrice: "",
@@ -197,11 +212,29 @@ export function ItemSheet({
         returnWindowDays: returnTrackingEnabled && formData.returnWindowDays
           ? Number(formData.returnWindowDays)
           : null,
+        salePayout:
+          formData.salePayout !== ""
+            ? Number(formData.salePayout)
+            : null,
+
+        outboundShippingCost:
+          formData.outboundShippingCost !== ""
+            ? Number(formData.outboundShippingCost)
+            : null,
+
+        fiscalRegime: showSellFields
+          ? formData.fiscalRegime || null
+          : null,
+
+        exportDestination:
+          showSellFields && formData.fiscalRegime === "EXPORTACION"
+            ? formData.exportDestination || null
+            : null,
       }
 
       if (showSellFields) {
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
-        bodyData.sellPlatform = formData.sellPlatform || null
+        bodyData.sellPlatform = formData.paymentMethod === "EFECTIVO" ? "Efectivo" : (formData.sellPlatform || null)
         bodyData.sellDate = formData.sellDate ? new Date(formData.sellDate).toISOString() : null
         bodyData.accrualDate = formData.accrualDate
           ? new Date(formData.accrualDate).toISOString()
@@ -576,50 +609,103 @@ export function ItemSheet({
 
           </div>
 
+          
           {/* VENTA (Si aplica) */}
           {showSellFields && (
             <div className="space-y-3 pt-2 border-t border-border/50 animate-in fade-in-50 duration-200">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Venta</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Venta
+              </h3>
 
+              {/* Medio de cobro y fecha de venta */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1">Plataforma</label>
-                  <Input
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">
+                    Medio de cobro
+                  </label>
+                  <select
                     disabled={isGuest}
-                    value={formData.sellPlatform}
-                    onChange={(e) => setFormData({ ...formData, sellPlatform: e.target.value })}
-                    required={showSellFields}
-                    placeholder="Wallapop, Vinted..."
-                    className="bg-background text-foreground disabled:opacity-60"
-                  />
+                    value={formData.paymentMethod}
+                    onChange={(e) => {
+                      const paymentMethod = e.target.value
+                      setFormData({
+                        ...formData,
+                        paymentMethod,
+                        // Al seleccionar efectivo, la plataforma queda fijada automáticamente.
+                        sellPlatform: paymentMethod === "EFECTIVO" ? "Efectivo" : (formData.sellPlatform === "Efectivo" ? "" : formData.sellPlatform),
+                      })
+                    }}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
+                  >
+                    <option value="PLATAFORMA">Plataforma / transferencia</option>
+                    <option value="EFECTIVO">Efectivo</option>
+                  </select>
                 </div>
+
+                {formData.paymentMethod === "PLATAFORMA" ? (
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">
+                      Plataforma de venta
+                    </label>
+                    <Input
+                      disabled={isGuest}
+                      value={formData.sellPlatform}
+                      onChange={(e) =>
+                        setFormData({ ...formData, sellPlatform: e.target.value })
+                      }
+                      required={showSellFields}
+                      placeholder="Wallapop, Vinted..."
+                      className="bg-background text-foreground disabled:opacity-60"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">
+                      Plataforma de venta
+                    </label>
+                    <div className="flex h-10 items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">
+                      Efectivo (automático)
+                    </div>
+                  </div>
+                )}
+
                 <div>
-                  <label className="text-xs font-medium text-muted-foreground block mb-1">Fecha de venta</label>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">
+                    Fecha de venta
+                  </label>
                   <Input
                     disabled={isGuest}
                     type="date"
                     value={formData.sellDate}
-                    onChange={(e) => setFormData({ ...formData, sellDate: e.target.value })}
+                    onChange={(e) =>
+                      setFormData({ ...formData, sellDate: e.target.value })
+                    }
                     required={showSellFields}
                     className="bg-background text-foreground disabled:opacity-60"
                   />
                 </div>
               </div>
 
+              {/* Precio de venta */}
               <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Precio de venta (€)</label>
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Precio de venta (€)
+                </label>
                 <Input
                   disabled={isGuest}
                   type="number"
                   step="0.01"
                   value={formData.sellPrice}
-                  onChange={(e) => setFormData({ ...formData, sellPrice: e.target.value })}
+                  onChange={(e) =>
+                    setFormData({ ...formData, sellPrice: e.target.value })
+                  }
                   required={showSellFields}
                   placeholder="0.00"
                   className="bg-background text-foreground font-bold text-emerald-500 disabled:opacity-60"
                 />
               </div>
 
+              {/* Fecha de devengo */}
               <div>
                 <label className="text-xs font-medium text-muted-foreground block mb-1">
                   Fecha de devengo
@@ -638,27 +724,111 @@ export function ItemSheet({
                 </p>
               </div>
 
-              {/* RESUMEN FINANCIERO EN TIEMPO REAL */}
+              {/* Resumen financiero en tiempo real */}
               <div className="grid grid-cols-3 gap-2 pt-2">
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">Coste total</span>
-                  <span className="text-sm font-bold text-foreground">{totalCost.toFixed(2)} €</span>
-                </div>
-                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">Beneficio</span>
-                  <span className={`text-sm font-bold ${profit !== null && profit > 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
-                    {profit !== null ? `${profit > 0 ? "+" : ""}${profit.toFixed(2)} €` : "—"}
+                  <span className="text-[10px] text-muted-foreground block uppercase">
+                    Coste total
+                  </span>
+                  <span className="text-sm font-bold text-foreground">
+                    {totalCost.toFixed(2)} €
                   </span>
                 </div>
+
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
-                  <span className="text-[10px] text-muted-foreground block uppercase">ROI</span>
-                  <span className={`text-sm font-bold ${roi !== null && roi > 0 ? "text-cyan-500" : "text-muted-foreground"}`}>
-                    {roi !== null ? `${roi > 0 ? "+" : ""}${roi.toFixed(1)}%` : "—"}
+                  <span className="text-[10px] text-muted-foreground block uppercase">
+                    Beneficio
+                  </span>
+                  <span
+                    className={`text-sm font-bold ${
+                      profit !== null && profit > 0
+                        ? "text-emerald-500"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {profit !== null
+                      ? `${profit > 0 ? "+" : ""}${profit.toFixed(2)} €`
+                      : "—"}
+                  </span>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-center">
+                  <span className="text-[10px] text-muted-foreground block uppercase">
+                    ROI
+                  </span>
+                  <span
+                    className={`text-sm font-bold ${
+                      roi !== null && roi > 0
+                        ? "text-cyan-500"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {roi !== null
+                      ? `${roi > 0 ? "+" : ""}${roi.toFixed(1)}%`
+                      : "—"}
                   </span>
                 </div>
               </div>
+
+              {/* Régimen fiscal */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground block mb-1">
+                  Régimen fiscal
+                </label>
+                <select
+                  value={formData.fiscalRegime}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      fiscalRegime: e.target.value,
+                      exportDestination:
+                        e.target.value === "EXPORTACION"
+                          ? formData.exportDestination
+                          : "",
+                    })
+                  }
+                  disabled={isGuest}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
+                >
+                  <option value="">Seleccionar régimen fiscal</option>
+                  <option value="REBU">REBU</option>
+                  <option value="GENERAL_21">Régimen general — 21 %</option>
+                  <option value="GENERAL_10">Régimen general — 10 %</option>
+                  <option value="INTRACOMUNITARIA">Intracomunitaria</option>
+                  <option value="EXPORTACION">Exportación</option>
+                </select>
+              </div>
+
+              {/* Destino: solo aparece en exportaciones */}
+              {formData.fiscalRegime === "EXPORTACION" && (
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">
+                    Destino de exportación
+                  </label>
+                  <select
+                    value={formData.exportDestination}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        exportDestination: e.target.value,
+                      })
+                    }
+                    disabled={isGuest}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
+                  >
+                    <option value="">Seleccionar destino</option>
+                    <option value="CANARIAS">Canarias</option>
+                    <option value="CEUTA_MELILLA">Ceuta y Melilla</option>
+                    <option value="UNION_EUROPEA">Unión Europea</option>
+                    <option value="ESTADOS_UNIDOS">Estados Unidos</option>
+                    <option value="OTRO_PAIS">Otro país</option>
+                    <option value="OTRO">Otro destino</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
+
 
           {/* BOTONES DE ACCIÓN */}
           <div className="flex items-center gap-3 pt-4 border-t border-border">

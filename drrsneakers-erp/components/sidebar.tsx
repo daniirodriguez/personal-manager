@@ -1,7 +1,8 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import { LayoutDashboard, Package, Settings } from "lucide-react"
+import { LayoutDashboard, Package, Settings, Pin } from "lucide-react"
+import { useEffect, useState } from "react"
 import Image from "next/image"
 
 type View = "dashboard" | "inventory" | "settings"
@@ -9,6 +10,8 @@ type View = "dashboard" | "inventory" | "settings"
 interface SidebarProps {
   activeView: View
   onViewChange: (view: View) => void
+  onPinnedChange?: (pinned: boolean) => void
+  onExpandedChange?: (expanded: boolean) => void
 }
 
 const navItems = [
@@ -17,12 +20,52 @@ const navItems = [
   { id: "settings" as View, label: "Configuración", icon: Settings },
 ]
 
-export function Sidebar({ activeView, onViewChange }: SidebarProps) {
+export function Sidebar({ activeView, onViewChange, onPinnedChange, onExpandedChange }: SidebarProps) {
+  const [isPinned, setIsPinned] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  const isExpanded = isPinned || isHovered
+  const expandedClasses = isExpanded ? "w-56" : "w-16"
+  useEffect(() => {
+    onPinnedChange?.(isPinned)
+  }, [isPinned, onPinnedChange])
+
+  const handleMouseEnter = () => {
+    setIsHovered(true)
+    onExpandedChange?.(true)
+  }
+
+  const handleMouseLeave = () => {
+    setIsHovered(false)
+    onExpandedChange?.(isPinned)
+  }
+
+  const handleFocus = () => onExpandedChange?.(true)
+  const handleBlur = (event: React.FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      onExpandedChange?.(isPinned || isHovered)
+    }
+  }
+
+  const revealClasses = isExpanded ? "opacity-100" : "opacity-0"
+
   return (
-    <aside className="group flex flex-col w-16 hover:w-56 focus-within:w-56 h-screen bg-zinc-950/1 backdrop-blur-xl border-r border-white/15 shadow-xl shadow-black/40 fixed left-0 top-0 z-20 shrink-0 text-zinc-300 transition-[width] duration-200 ease-out">
-      {/* Logo */}
-      {/* Logo */}
-      <div className="flex items-center gap-3 px-4 h-16 border-b border-border/50">
+    <aside onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} onFocus={handleFocus} onBlur={handleBlur} className={cn("group flex flex-col h-screen bg-zinc-950/1 backdrop-blur-xl border-r border-white/15 shadow-xl shadow-black/40 fixed left-0 top-0 z-20 shrink-0 text-zinc-300 transition-[width] duration-200 ease-out", expandedClasses)}>
+      {/* Logo: pulsa para fijar o liberar el menú */}
+      <button
+        type="button"
+        onClick={() => {
+          setIsPinned((pinned) => {
+            const nextPinned = !pinned
+            onPinnedChange?.(nextPinned)
+            onExpandedChange?.(nextPinned || isHovered)
+            return nextPinned
+          })
+        }}
+        aria-pressed={isPinned}
+        aria-label={isPinned ? "Liberar barra lateral" : "Fijar barra lateral"}
+        title={isPinned ? "Barra lateral fijada. Pulsa para liberar" : "Pulsa para fijar la barra lateral"}
+        className={cn("flex items-center gap-3 px-4 h-16 border-b border-border/50 w-full text-left transition-colors hover:bg-zinc-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", isPinned && "bg-zinc-800/30")}
+      >
         <div className="flex items-center justify-center size-8 rounded-md shrink-0 overflow-hidden">
           <Image
             src="/drr-logo.png"
@@ -34,15 +77,16 @@ export function Sidebar({ activeView, onViewChange }: SidebarProps) {
           />
         </div>
 
-        <div className="hidden lg:flex flex-col whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className={cn("hidden lg:flex flex-col whitespace-nowrap transition-opacity duration-150", revealClasses)}>
           <span className="text-sm font-bold text-zinc-100 tracking-tight leading-none">drrsneakers</span>
           <span className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider font-semibold">ERP · Reventa</span>
         </div>
-      </div>
+        <Pin className={cn("ml-auto size-3.5 shrink-0 text-zinc-500 transition-opacity", isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-60")} />
+      </button>
 
       {/* Nav */}
       <nav className="flex flex-col gap-1 p-3 flex-1 mt-2">
-        <span className="hidden lg:block text-[10px] font-bold text-zinc-600 uppercase tracking-wider mb-2 px-2 whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">General</span>
+        <span className={cn("hidden lg:block text-[10px] font-bold text-zinc-600 uppercase tracking-wider mb-2 px-2 whitespace-nowrap transition-opacity duration-150", revealClasses)}>General</span>
         {navItems.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -55,7 +99,7 @@ export function Sidebar({ activeView, onViewChange }: SidebarProps) {
             )}
           >
             <Icon className="size-4 shrink-0" />
-            <span className="hidden lg:block whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">{label}</span>
+            <span className={cn("hidden lg:block whitespace-nowrap transition-opacity duration-150", revealClasses)}>{label}</span>
           </button>
         ))}
       </nav>
@@ -71,7 +115,7 @@ export function Sidebar({ activeView, onViewChange }: SidebarProps) {
             className="size-8 object-contain"
           />
         </div>
-        <div className="flex flex-col hidden lg:flex whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className={cn("flex-col hidden lg:flex whitespace-nowrap transition-opacity duration-150", revealClasses)}>
           <span className="text-sm font-semibold text-zinc-200 leading-none">Dani R.</span>
           <span className="text-xs text-zinc-500 mt-1">Administrador</span>
         </div>

@@ -43,6 +43,8 @@ export class ProductsService {
           )
         : null;
 
+    const locationCheck: string = productData.location;
+
     return this.prisma.product.create({
       data: {
         ...productData,

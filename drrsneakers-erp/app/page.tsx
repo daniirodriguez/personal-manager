@@ -13,6 +13,8 @@ type View = "dashboard" | "inventory" | "settings"
 export default function Page() {
   const [activeView, setActiveView] = useState<View>("dashboard")
   const [dark, setDark] = useState(true) // Forzamos oscuro por defecto por tu diseño
+  const [sidebarPinned, setSidebarPinned] = useState(false)
+  const [sidebarExpanded, setSidebarExpanded] = useState(false)
 
   useEffect(() => {
     document.documentElement.classList.add("dark") // Añade la clase dark inicial
@@ -26,10 +28,15 @@ export default function Page() {
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      <Sidebar activeView={activeView} onViewChange={setActiveView} />
+      <Sidebar
+        activeView={activeView}
+        onViewChange={setActiveView}
+        onPinnedChange={setSidebarPinned}
+        onExpandedChange={setSidebarExpanded}
+      />
 
       {/* Main content */}
-      <main className="flex-1 ml-16 min-h-screen flex flex-col relative">
+      <main className={`flex-1 min-w-0 ${sidebarExpanded || sidebarPinned ? "ml-56" : "ml-16"} min-h-screen flex flex-col relative transition-[margin] duration-200 ease-out`}>
         {/* Botón Flotante Modo Oscuro/Claro */}
         <button 
           onClick={toggleTheme} 

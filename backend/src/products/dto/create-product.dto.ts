@@ -71,4 +71,37 @@ export class CreateProductDto {
   @Max(365)
   @IsOptional()
   returnWindowDays?: number;
+
+  // Datos de venta
+  @IsNumber()
+  @IsOptional()
+  sellPrice?: number;
+
+  @IsString()
+  @IsOptional()
+  sellPlatform?: string;
+
+  @IsDateString()
+  @IsOptional()
+  sellDate?: string;
+
+  // Datos económicos
+  @IsNumber()
+  @IsOptional()
+  salePayout?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  outboundShippingCost?: number;
+
+  // Datos fiscales
+  @IsEnum(FiscalRegime)
+  @IsOptional()
+  fiscalRegime?: FiscalRegime;
+
+  @IsEnum(ExportDestination)
+  @IsOptional()
+  exportDestination?: ExportDestination;
+  
 }
