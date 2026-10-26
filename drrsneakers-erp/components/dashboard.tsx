@@ -137,9 +137,17 @@ export function Dashboard() {
     .filter((p) => (p.status === 'DISPONIBLE' || p.status === 'RESERVA') && !p.isPaid)
     .reduce((sum, p) => sum + (p.purchasePrice || 0) + (p.additionalPrice || 0), 0)
 
-  const cobrosPendientes = filteredProducts
-    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO' || p.status === 'DEVOLUCIÓN') && !p.isCollected && p.sellPrice != null)
-    .reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0 ), 0)
+  // Cobros pendientes de ventas + reembolsos pendientes de compras en devolución.
+  // Las devoluciones no se consideran ventas y su importe esperado es el precio de compra.
+  const reembolsosPendientes = filteredProducts
+    .filter((p) => (p.status === 'DEVOLUCION' || p.status === 'DEVOLUCIÓN') && !p.isCollected)
+    .reduce((sum, p) => sum + (Number(p.purchasePrice) || 0), 0)
+
+  const cobrosPendientesVentas = filteredProducts
+    .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && !p.isCollected && p.sellPrice != null)
+    .reduce((sum, p) => sum + (Number(p.sellPrice) || 0), 0)
+
+  const cobrosPendientes = cobrosPendientesVentas + reembolsosPendientes
 
   const facturacionTotal = filteredProducts
     .filter((p) => (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null)
@@ -277,7 +285,17 @@ export function Dashboard() {
   const kpis = [
     { title: "Capital en Stock", value: fmt(capitalEnStock), icon: Wallet, sub: "Histórico: Coste sin vender" },
     { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
-    { title: "Cobros Pendientes", value: fmt(cobrosPendientes), icon: ArrowDownCircle, sub: "Envíos por cobrar" },
+    {
+      title: "Cobros Pendientes",
+      value: fmt(cobrosPendientes),
+      icon: ArrowDownCircle,
+      sub: (
+        <span className="flex flex-col gap-0.5">
+          <span>Envíos por cobrar</span>
+          <span className="italic text-muted-foreground">Reembolsos: {fmt(reembolsosPendientes)}</span>
+        </span>
+      ),
+    },
     { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
     { title: "Beneficio operativo", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
     { title: "Coste de ventas", value: fmt(costeTotalSalidas), icon: TrendingDown, sub: "Compra + extras + envío registrado"},
