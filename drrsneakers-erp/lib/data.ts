@@ -1,4 +1,4 @@
-export type ItemStatus = "DISPONIBLE" | "RESERVA" | "ENVIO" | "PENDIENTE" | "VENDIDO"
+export type ItemStatus = "DISPONIBLE" | "RESERVA" | "ENVIO" | "PENDIENTE" | "VENDIDO" | "DEVOLUCION"
 
 export interface InventoryItem {
   id: string; name: string; brand: string; category: string; sku: string; size: string;
