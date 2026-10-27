@@ -62,7 +62,7 @@ function fmt(n: number | null) {
   }).format(n)
 }
 
-const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCION"]
+const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCIÓN"]
 
 export function Inventory() {
   const [userRole, setUserRole] = useState<string>('guest')
@@ -191,6 +191,30 @@ export function Inventory() {
       return matchSearch && matchStatus && matchPlatform && matchPDateFrom && matchPDateTo && matchSDateFrom && matchSDateTo
     })
   }, [products, search, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
+
+  const handleExportWTS = () => {
+    // Exporta los productos que estén DISPONIBLE justo al pulsar el botón.
+    const availableProducts = products.filter((product) => product.status === "DISPONIBLE")
+    const rows = [
+      "WTS",
+      ...availableProducts.map((product) => [
+        String(product.sku ?? ""),
+        String(product.name ?? ""),
+        String(product.size ?? ""),
+      ].join(",")),
+    ]
+
+    const csv = rows.join("\r\n")
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `WTS-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (userRole !== 'admin') return
@@ -486,6 +510,16 @@ export function Inventory() {
               className="pl-9 h-9 text-sm bg-background"
             />
           </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-9 gap-2 text-sm bg-background"
+            onClick={handleExportWTS}
+            title="Descargar CSV con los productos disponibles"
+          >
+            Lista WTS
+          </Button>
 
           {/* Espacio en blanco flexible */}
           <div className="flex-1"></div>
