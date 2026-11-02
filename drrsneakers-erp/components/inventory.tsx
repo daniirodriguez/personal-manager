@@ -471,7 +471,7 @@ export function Inventory() {
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-4 relative min-h-screen pb-12">
+      <div className="flex w-full min-w-0 max-w-full flex-col gap-4 relative min-h-screen pb-12">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
@@ -542,7 +542,7 @@ export function Inventory() {
         </div>
 
         {/* TABLA PRINCIPAL */}
-        <div className="min-w-0 rounded-lg border border-border overflow-hidden">
+        <div className="w-full min-w-0 max-w-full rounded-lg border border-border overflow-hidden">
             <Table className="min-w-[1400px]"> 
               <TableHeader>
                 <TableRow className="bg-muted/50 hover:bg-muted/50">
