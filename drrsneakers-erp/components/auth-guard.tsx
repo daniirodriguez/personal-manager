@@ -45,7 +45,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }
 
   if (loading) {
-    return <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">Cargando sistema drrsneakers...</div>
+    return <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">Cargando drrsneakers...</div>
   }
 
   // EL MURO: Si no hay sesión, bloquea TODA la pantalla
@@ -54,7 +54,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen items-center justify-center p-4 bg-muted/20">
         <div className="w-full max-w-md p-8 rounded-2xl bg-card border border-border shadow-xl space-y-6">
           <div className="space-y-2 text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">drrsneakers ERP</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">drrsneakers</h1>
             <p className="text-sm text-muted-foreground">Acceso restringido. Introduce tus credenciales.</p>
           </div>
           {loginError && <div className="p-3 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg text-center">{loginError}</div>}
