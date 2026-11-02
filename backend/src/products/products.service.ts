@@ -2,11 +2,37 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import type { Product } from '@prisma/client';
 
 
 @Injectable()
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
+
+  private purchaseTaxData(
+    input: UpdateProductDto,
+    current?: Pick<Product, 'purchaseFiscalRegime' | 'purchaseVatRate'>,
+  ) {
+    if (input.purchaseFiscalRegime === undefined && input.purchaseVatRate === undefined) {
+      return {};
+    }
+    const regime = input.purchaseFiscalRegime === undefined
+      ? current?.purchaseFiscalRegime ?? null
+      : input.purchaseFiscalRegime;
+    const rate = input.purchaseVatRate === undefined
+      ? current?.purchaseVatRate ?? null
+      : input.purchaseVatRate;
+
+    if (regime === 'CUSTOM_VAT' &&
+      (rate == null || !Number.isFinite(rate) || rate < 0 || rate > 100)) {
+      throw new BadRequestException('Indica un IVA de compra personalizado entre 0 y 100 %.');
+    }
+
+    return {
+      purchaseFiscalRegime: regime,
+      purchaseVatRate: regime === 'CUSTOM_VAT' ? rate : null,
+    };
+  }
 
   async create(createProductDto: CreateProductDto) {
     const {
@@ -48,6 +74,7 @@ export class ProductsService {
     return this.prisma.product.create({
       data: {
         ...productData,
+        ...this.purchaseTaxData(createProductDto),
         returnEligible: eligible,
         receivedDate: received,
         returnWindowDays: eligible ? returnWindowDays : null,
@@ -139,6 +166,7 @@ export class ProductsService {
       where: { id },
       data: {
         ...productData,
+        ...this.purchaseTaxData(updateProductDto, current),
         returnEligible: effectiveEligible,
         receivedDate: effectiveReceivedDate,
         returnWindowDays: effectiveEligible

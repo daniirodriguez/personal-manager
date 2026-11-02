@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
@@ -193,7 +194,7 @@ export function Dashboard() {
   // Revisión necesaria: operaciones desde el alta que siguen sin régimen fiscal indicado.
   // Los registros anteriores al 28/09/2026 se consideran anteriores al inicio de actividad.
   const purchasesNeedsReview = products.filter((p) => {
-    if (!p.purchaseDate || p.fiscalRegime) return false
+    if (!p.purchaseDate || p.purchaseFiscalRegime) return false
     return new Date(p.purchaseDate) >= BUSINESS_START_DATE
   })
   const salesNeedsReview = products.filter((p) => {
@@ -239,8 +240,8 @@ export function Dashboard() {
         year: d.getFullYear(),
         monthIndex: d.getMonth(),
         profit: 0,
-        // Se mostrará solo cuando exista una estimación neta fiscal fiable para ese mes.
-        netProfit: null as number | null,
+        netProfit: 0,
+        operationCount: 0,
       })
     }
 
@@ -253,18 +254,20 @@ export function Dashboard() {
         const bucket = buckets.find(b => b.year === pDate.getFullYear() && b.monthIndex === pDate.getMonth())
         
         if (bucket) {
-          const cost = (p.purchasePrice || 0) + (p.additionalPrice || 0)
-          bucket.profit += (parseFloat(p.sellPrice) - cost - (Number(p.outboundShippingCost) || 0))
+          const grossProfit = calculateGrossProfit(p)
+          const saleTax = calculateSaleTax(p)
+          bucket.profit += grossProfit
+          bucket.netProfit += saleTax?.netProfit ?? grossProfit
+          bucket.operationCount += 1
         }
       }
     })
 
-    // Neto meramente orientativo: aplica una provisión del 20%, no calcula el IRPF definitivo.
     return buckets.map(b => ({
       month: b.label.charAt(0).toUpperCase() + b.label.slice(1),
       profit: b.profit,
-      // Solo mostramos el neto estimado en meses con operaciones registradas.
-      netProfit: b.profit !== 0 ? b.profit * 0.8 : null,
+      // Cada operación aporta su neto; si falta tributación, aporta su bruto.
+      netProfit: b.operationCount > 0 ? b.netProfit : null,
     }))
   // CAMBIO: Añadimos chartEndDate al array de dependencias al final
   }, [products, chartEndDate])

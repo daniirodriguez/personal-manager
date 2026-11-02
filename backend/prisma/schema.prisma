@@ -57,6 +57,8 @@ model Product {
   outboundShippingCost Float?
 
   // DATOS FISCALES
+  purchaseFiscalRegime PurchaseFiscalRegime?
+  purchaseVatRate      Float?
   fiscalRegime         FiscalRegime?
   exportDestination    ExportDestination?
   
@@ -70,6 +72,14 @@ model User{
   password        String
   role            String        @default("GUEST")
   createdAt       DateTime      @default(now())
+}
+
+enum PurchaseFiscalRegime {
+  REBU
+  GENERAL_21
+  CUSTOM_VAT
+  IMPORT_EXEMPT
+  VAT_0
 }
 
 enum FiscalRegime {

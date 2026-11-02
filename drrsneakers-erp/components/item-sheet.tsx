@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
 import { createClient } from '@supabase/supabase-js'
 import { Upload } from "lucide-react"
+import { calculateSaleTax } from "@/lib/sale-tax"
+import { calculatePurchaseTax } from "@/lib/purchase-tax"
 
 // Sustituye estos textos por las claves reales de tu proyecto
 const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
@@ -38,6 +40,8 @@ export function ItemSheet({
     status: "DISPONIBLE",
     purchaseDate: new Date().toISOString().split("T")[0],
     supplier: "",
+    purchaseFiscalRegime: "",
+    purchaseVatRate: "",
     purchasePrice: "",
     additionalPrice: "",
     isPaid: true,
@@ -90,6 +94,8 @@ export function ItemSheet({
           item.outboundShippingCost != null
             ? String(item.outboundShippingCost)
             : "",
+        purchaseFiscalRegime: item.purchaseFiscalRegime || "",
+        purchaseVatRate: item.purchaseVatRate != null ? String(item.purchaseVatRate) : "",
         fiscalRegime: item.fiscalRegime || "",
         exportDestination: item.exportDestination || "",
       })
@@ -105,6 +111,8 @@ export function ItemSheet({
         status: "DISPONIBLE",
         purchaseDate: new Date().toISOString().split("T")[0],
         supplier: "",
+        purchaseFiscalRegime: "",
+        purchaseVatRate: "",
         purchasePrice: "",
         additionalPrice: "",
         isPaid: true,
@@ -113,6 +121,13 @@ export function ItemSheet({
         sellDate: new Date().toISOString().split("T")[0],
         accrualDate: "",
         sellPrice: "",
+        returnEligible: false,
+        receivedDate: "",
+        returnWindowDays: "",
+        salePayout: "",
+        outboundShippingCost: "",
+        fiscalRegime: "",
+        exportDestination: "",
       })
       setFacturaFile(null)
     }
@@ -161,6 +176,11 @@ export function ItemSheet({
     e.preventDefault()
     if (isGuest) return // 👈 Bloqueo extra por si un invitado intenta forzar el guardado
 
+    if (formData.purchaseFiscalRegime === "CUSTOM_VAT" && !purchaseTax.isValid) {
+      alert("Indica un IVA de compra personalizado entre 0 y 100 %.")
+      return
+    }
+
     try {
       setUploading(true) 
       
@@ -201,6 +221,10 @@ export function ItemSheet({
         purchaseDate: new Date(formData.purchaseDate).toISOString(),
         supplier: formData.supplier,
         purchasePrice: parseFloat(formData.purchasePrice) || 0,
+        purchaseFiscalRegime: formData.purchaseFiscalRegime || null,
+        purchaseVatRate: formData.purchaseFiscalRegime === "CUSTOM_VAT"
+          ? Number(formData.purchaseVatRate)
+          : null,
         additionalPrice: formData.additionalPrice ? parseFloat(formData.additionalPrice) : 0,
         isPaid: formData.isPaid,
         location: "CASA",
@@ -270,78 +294,30 @@ export function ItemSheet({
   const pPrice = parseFloat(formData.purchasePrice) || 0
   const eCost = parseFloat(formData.additionalPrice) || 0
   const shippingCost = parseFloat(formData.outboundShippingCost) || 0
+  const purchaseTax = calculatePurchaseTax(
+    pPrice,
+    formData.purchaseFiscalRegime,
+    formData.purchaseVatRate !== "" ? Number(formData.purchaseVatRate) : null,
+  )
   const totalCost = pPrice + eCost + shippingCost
+  const netTotalCost = purchaseTax.netPrice + eCost + shippingCost
   const sPrice = parseFloat(formData.sellPrice) || 0
   const isReturnInProgress = formData.status === "DEVOLUCION"
   const expectedRefund = pPrice
   const profit = !isReturnInProgress && showSellFields && formData.sellPrice !== "" ? sPrice - totalCost : null
   const roi = !isReturnInProgress && showSellFields && formData.sellPrice !== "" && totalCost > 0 ? (profit! / totalCost) * 100 : null
 
-  // Estimación orientativa del IVA de la venta a partir del precio final introducido.
-  // En régimen general no se descuenta IVA soportado porque el formulario no registra
-  // qué parte de la compra es deducible ni dispone del desglose de la factura.
-  const vatCalculation = (() => {
-    if (!showSellFields || formData.sellPrice === "") {
-      return null
-    }
-
-    // Convención operativa solicitada para el ERP: cobros en efectivo se muestran
-    // sin desglose de IVA y el beneficio se calcula como venta menos costes registrados.
-    // El medio de cobro, por sí solo, no determina legalmente el régimen de IVA.
-    if (formData.paymentMethod === "EFECTIVO") {
-      return {
-        vat: 0,
-        description: "IVA desglosado (criterio interno para efectivo)",
-        warning: "Según el criterio configurado en este ERP, el cobro en efectivo se muestra con IVA desglosado de 0 €. Recuerda que fiscalmente pagar en efectivo no exime por sí solo de aplicar el IVA que corresponda.",
-        netProfit: sPrice - totalCost,
-      }
-    }
-
-    if (!formData.fiscalRegime) return null
-
-    let vat = 0
-    let description = ""
-    let warning = ""
-
-    switch (formData.fiscalRegime) {
-      case "REBU": {
-        const positiveMargin = Math.max(0, sPrice - pPrice)
-        vat = positiveMargin * (21 / 121)
-        description = "IVA incluido en el margen REBU (21 %)"
-        warning = "En REBU el IVA se calcula sobre el margen positivo de la operación, no sobre el precio total de venta."
-        break
-      }
-      case "GENERAL_21":
-        vat = sPrice * (21 / 121)
-        description = "IVA incluido en el precio de venta (21 %)"
-        warning = "Estimación sin descontar IVA soportado deducible de la compra. El resultado real puede ser menor si tienes una factura con IVA deducible."
-        break
-      case "GENERAL_10":
-        vat = sPrice * (10 / 110)
-        description = "IVA incluido en el precio de venta (10 %)"
-        warning = "Estimación sin descontar IVA soportado deducible de la compra. El resultado real puede ser menor si tienes una factura con IVA deducible."
-        break
-      case "INTRACOMUNITARIA":
-        vat = 0
-        description = "IVA de venta estimado"
-        warning = "Se muestra 0 € como estimación provisional. El tratamiento depende del tipo de operación, del cliente y de las obligaciones aplicables."
-        break
-      case "EXPORTACION":
-        vat = 0
-        description = "IVA de venta estimado"
-        warning = "Se muestra 0 € como estimación provisional. La exención depende de que la operación y su documentación cumplan los requisitos fiscales."
-        break
-      default:
-        return null
-    }
-
-    return {
-      vat,
-      description,
-      warning,
-      netProfit: sPrice - totalCost - vat,
-    }
-  })()
+  const vatCalculation = showSellFields && formData.sellPrice !== ""
+    ? calculateSaleTax({
+        purchasePrice: pPrice,
+        additionalPrice: eCost,
+        outboundShippingCost: shippingCost,
+        sellPrice: sPrice,
+        purchaseFiscalRegime: formData.purchaseFiscalRegime,
+        purchaseVatRate: formData.purchaseVatRate !== "" ? Number(formData.purchaseVatRate) : null,
+        fiscalRegime: formData.fiscalRegime,
+      }, formData.paymentMethod === "EFECTIVO")
+    : null
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -435,21 +411,18 @@ export function ItemSheet({
               </div>
             </div>
             {isReturnInProgress && (
-              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-red-600 dark:text-red-400">Devolución en trámite</span>
-                  <span className="rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-600 dark:text-red-400">DEVOLUCIÓN</span>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-sm text-muted-foreground">Dinero pendiente de recuperar</span>
-                  <span className="text-lg font-bold tabular-nums text-red-600 dark:text-red-400">{expectedRefund.toFixed(2)} €</span>
-                </div>
-                <p className="text-xs text-muted-foreground">Se toma el precio de compra como importe que esperas recuperar. No se registra como venta y el beneficio y el ROI se muestran como guiones.</p>
+              <div className="mt-4 rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
+                <h3 className="text-lg font-bold text-red-700 dark:text-red-400">Importe a devolver</h3>
+                <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-tight text-red-700 sm:text-5xl dark:text-red-400">
+                  {new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(expectedRefund)}
+                </p>
+                <p className="mt-3 text-sm text-red-700 dark:text-red-300">Precio de compra pendiente de recuperar.</p>
               </div>
             )}
           </div>
 
           {/* COMPRA */}
+          {!isReturnInProgress && (
           <div className="space-y-3 pt-2 border-t border-border/50">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Compra</h3>
 
@@ -480,7 +453,7 @@ export function ItemSheet({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-medium text-muted-foreground block mb-1">Precio de compra (€)</label>
+                <label className="text-xs font-medium text-muted-foreground block mb-1">Precio del producto, IVA incluido (€)</label>
                 <Input
                   disabled={isGuest}
                   type="number"
@@ -504,6 +477,54 @@ export function ItemSheet({
                   className="bg-background text-foreground disabled:opacity-60"
                 />
               </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-border/60 bg-muted/20 p-3">
+              <div>
+                <label htmlFor="purchase-fiscal-regime" className="text-xs font-medium text-muted-foreground block mb-1">Tributación de la compra</label>
+                <select
+                  id="purchase-fiscal-regime"
+                  disabled={isGuest}
+                  value={formData.purchaseFiscalRegime}
+                  onChange={(e) => setFormData({ ...formData, purchaseFiscalRegime: e.target.value, purchaseVatRate: "" })}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
+                >
+                  <option value="">Sin indicar</option>
+                  <option value="REBU">REBU — coste íntegro</option>
+                  <option value="GENERAL_21">IVA 21 %</option>
+                  <option value="CUSTOM_VAT">IVA personalizado</option>
+                  <option value="IMPORT_EXEMPT">Importación / exención de IVA</option>
+                  <option value="VAT_0">VAT 0</option>
+                </select>
+              </div>
+              {formData.purchaseFiscalRegime === "CUSTOM_VAT" && (
+                <div>
+                  <label htmlFor="purchase-vat-rate" className="text-xs font-medium text-muted-foreground block mb-1">IVA de compra (%)</label>
+                  <Input
+                    id="purchase-vat-rate"
+                    disabled={isGuest}
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    required
+                    value={formData.purchaseVatRate}
+                    onChange={(e) => setFormData({ ...formData, purchaseVatRate: e.target.value })}
+                    placeholder="Por ejemplo: 10"
+                    className="bg-background text-foreground disabled:opacity-60"
+                  />
+                </div>
+              )}
+              {!purchaseTax.isValid ? (
+                <p className="text-xs text-muted-foreground">Indica el porcentaje para calcular el desglose.</p>
+              ) : (
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between gap-3"><span className="text-muted-foreground">IVA incluido del producto</span><span className="tabular-nums">{purchaseTax.vat.toFixed(2)} €</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-muted-foreground">Coste del producto tras desglose</span><span className="font-medium tabular-nums">{purchaseTax.netPrice.toFixed(2)} €</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-muted-foreground">Coste con extras y envío</span><span className="font-medium tabular-nums">{netTotalCost.toFixed(2)} €</span></div>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">Introduce el precio del producto con IVA incluido y sin envío ni extras. Solo se extrae IVA con las opciones IVA 21 % e IVA personalizado; las demás conservan el coste íntegro.</p>
             </div>
 
             <div className={`flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/50 ${isGuest ? 'opacity-60 cursor-not-allowed' : ''}`}>
@@ -693,6 +714,8 @@ export function ItemSheet({
           </div>
 
           
+          )}
+
           {/* VENTA (Si aplica) */}
           {showSellFields && (
             <div className="space-y-3 pt-2 border-t border-border/50 animate-in fade-in-50 duration-200">
@@ -920,14 +943,14 @@ export function ItemSheet({
                     <h4 className="text-sm font-semibold text-foreground">Desglose de la venta</h4>
                     <p className="text-xs text-muted-foreground mt-1">
                       {formData.paymentMethod === "EFECTIVO"
-                        ? "Cobro en efectivo: se aplica el criterio interno de mostrar IVA desglosado a 0 € y beneficio tras costes registrados."
+                        ? "Cobro en efectivo: se aplica el criterio interno de mostrar IVA de venta a 0 €; el desglose de compra se calcula por separado."
                         : "Cálculo automático según el régimen fiscal seleccionado."}
                     </p>
                   </div>
 
                   {!vatCalculation ? (
                     <p className="text-sm text-muted-foreground">
-                      Selecciona un régimen fiscal para calcular el IVA estimado y el beneficio después de IVA.
+                      Selecciona la tributación de compra y venta, y completa el porcentaje si usas IVA personalizado, para calcular el beneficio después de IVA.
                     </p>
                   ) : (
                     <>
@@ -937,8 +960,8 @@ export function ItemSheet({
                           <span className="font-medium tabular-nums">{sPrice.toFixed(2)} €</span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
-                          <span className="text-muted-foreground">Coste de compra</span>
-                          <span className="font-medium tabular-nums">−{pPrice.toFixed(2)} €</span>
+                          <span className="text-muted-foreground">Coste de compra tras desglose de IVA</span>
+                          <span className="font-medium tabular-nums">−{purchaseTax.netPrice.toFixed(2)} €</span>
                         </div>
                         {eCost > 0 && (
                           <div className="flex items-center justify-between gap-4">
@@ -966,7 +989,7 @@ export function ItemSheet({
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground mt-2">
-                          Incluye los costes registrados y resta el IVA estimado de la venta. No incluye IRPF ni comisiones que no estén reflejadas en los costes.
+                          Utiliza el coste de compra tras el desglose de IVA y resta el IVA estimado de la venta. Los extras y el envío se mantienen íntegros. No incluye IRPF ni otros costes no registrados.
                         </p>
                       </div>
 

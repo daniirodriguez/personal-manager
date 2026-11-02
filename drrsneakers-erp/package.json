@@ -6,7 +6,9 @@
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:purchase-tax": "node tests/purchase-tax.test.cjs",
+    "test:sale-tax": "node tests/sale-tax.test.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",
