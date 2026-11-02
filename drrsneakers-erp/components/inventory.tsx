@@ -14,7 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { StatusBadge } from "@/components/status-badge"
 import { ItemSheet } from "@/components/item-sheet"
 import { ItemStatus } from "@/lib/data"
@@ -543,8 +542,7 @@ export function Inventory() {
         </div>
 
         {/* TABLA PRINCIPAL */}
-        <div className="rounded-lg border border-border overflow-hidden flex-1">
-          <ScrollArea className="w-full">
+        <div className="min-w-0 rounded-lg border border-border overflow-hidden">
             <Table className="min-w-[1400px]"> 
               <TableHeader>
                 <TableRow className="bg-muted/50 hover:bg-muted/50">
@@ -687,7 +685,6 @@ export function Inventory() {
                 )}
               </TableBody>
             </Table>
-          </ScrollArea>
         </div>
 
         <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} userRole={userRole} />
