@@ -575,7 +575,15 @@ export function Inventory() {
                     return (
                       <TableRow key={item.id} className="cursor-pointer hover:bg-muted/40 transition-colors" onClick={() => handleRowClick(item)}>
                         <TableCell className="py-3">
-                          <div className="flex flex-col"><span className="text-sm font-medium text-foreground truncate max-w-56">{item.name}</span><span className="text-xs text-muted-foreground">{item.supplier}</span></div>
+                          <div className="flex flex-col"><span className="text-sm font-medium text-foreground truncate max-w-56">{item.name}</span><span className="text-xs text-muted-foreground">{item.supplier}</span>
+                            {item.status === "RESERVA" && (
+                              <span className="text-xs text-amber-600 dark:text-amber-400">
+                                {item.reservationReleaseDate
+                                  ? `Lanzamiento: ${new Date(item.reservationReleaseDate).toLocaleDateString("es-ES", { timeZone: "UTC" })}`
+                                  : "Lanzamiento sin fecha"}
+                              </span>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{item.category}</TableCell>
                         <TableCell><code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{item.sku}</code></TableCell>

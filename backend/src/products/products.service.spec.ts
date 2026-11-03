@@ -70,3 +70,48 @@ describe('ProductsService purchase taxation', () => {
     expect(prisma.product.update).not.toHaveBeenCalled();
   });
 });
+
+describe('ProductsService reservation release date', () => {
+  const originalDate = new Date('2027-01-20T00:00:00Z');
+  let service: ProductsService;
+  let prisma: { product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock } };
+  beforeEach(() => {
+    prisma = { product: {
+      create: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
+      update: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
+      findUnique: jest.fn().mockResolvedValue({ id: 'reserved', status: 'RESERVA',
+        returnEligible: false, reservationReleaseDate: originalDate }),
+    } };
+    service = new ProductsService(prisma as unknown as PrismaService);
+  });
+
+  it('persists a new reservation date as a calendar date', async () => {
+    const result = await service.create({ name: 'Product', sku: 'SKU', size: 'OS', location: 'CASA',
+      purchasePrice: 100, status: 'RESERVA', reservationReleaseDate: '2027-01-20' });
+    expect(result.reservationReleaseDate).toEqual(originalDate);
+    expect(result.reservationReminder20SentAt).toBeNull();
+  });
+
+  it('resets the reminder when the release date changes', async () => {
+    const result = await service.update('reserved', { reservationReleaseDate: '2027-02-01' });
+    expect(result.reservationReleaseDate).toEqual(new Date('2027-02-01T00:00:00Z'));
+    expect(result.reservationReminder20SentAt).toBeNull();
+  });
+
+  it('does not reset the reminder when saving the same date', async () => {
+    const result = await service.update('reserved', { reservationReleaseDate: '2027-01-20T00:00:00Z' });
+    expect(result).not.toHaveProperty('reservationReminder20SentAt');
+  });
+
+  it('preserves reservation data on unrelated edits or status changes', async () => {
+    const result = await service.update('reserved', { status: 'DISPONIBLE' });
+    expect(result).not.toHaveProperty('reservationReleaseDate');
+    expect(result).not.toHaveProperty('reservationReminder20SentAt');
+  });
+
+  it('allows clearing the release date and reminder', async () => {
+    const result = await service.update('reserved', { reservationReleaseDate: null });
+    expect(result.reservationReleaseDate).toBeNull();
+    expect(result.reservationReminder20SentAt).toBeNull();
+  });
+});

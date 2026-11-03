@@ -35,6 +35,8 @@ model Product {
   supplier         String?
   inboundCourier   String?   
   inboundTracking  String?   
+  reservationReleaseDate      DateTime? @db.Date
+  reservationReminder20SentAt DateTime?
   
   // DATOS DE VENTA Y SALIDA
   sellDate         DateTime?

@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import { Package, ChevronDown, House, Wallet, Store, TrendingUp } from "lucide-react"
+import { Package, KeyRound, ChevronDown, House, Wallet, Store, TrendingUp } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -14,6 +14,7 @@ const mainItems = [
 ]
 const businessItems = [
   { href: "/erp-negocio/inventario", label: "Inventario", icon: Package },
+  { href: "/erp-negocio/cuentas", label: "Cuentas", icon: KeyRound },
 ]
 
 export function Sidebar() {

@@ -58,6 +58,10 @@ export class CreateProductDto {
   inboundTracking?: string;
 
   // CONTROL DE DEVOLUCIONES
+  @IsDateString({ strict: true })
+  @IsOptional()
+  reservationReleaseDate?: string | null;
+
   @IsBoolean()
   @IsOptional()
   returnEligible?: boolean;

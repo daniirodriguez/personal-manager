@@ -9,6 +9,22 @@ import type { Product } from '@prisma/client';
 export class ProductsService {
   constructor(private prisma: PrismaService) {}
 
+  private reservationData(input: UpdateProductDto, currentDate?: Date | null) {
+    if (input.reservationReleaseDate === undefined) return {};
+    const date = input.reservationReleaseDate
+      ? new Date(input.reservationReleaseDate.slice(0, 10) + 'T00:00:00.000Z')
+      : null;
+    if (date && !Number.isFinite(date.getTime())) {
+      throw new BadRequestException('La fecha de lanzamiento no es válida.');
+    }
+    return {
+      reservationReleaseDate: date,
+      ...(date?.getTime() !== currentDate?.getTime()
+        ? { reservationReminder20SentAt: null }
+        : {}),
+    };
+  }
+
   private purchaseTaxData(
     input: UpdateProductDto,
     current?: Pick<Product, 'purchaseFiscalRegime' | 'purchaseVatRate'>,
@@ -75,6 +91,7 @@ export class ProductsService {
       data: {
         ...productData,
         ...this.purchaseTaxData(createProductDto),
+        ...this.reservationData(createProductDto),
         returnEligible: eligible,
         receivedDate: received,
         returnWindowDays: eligible ? returnWindowDays : null,
@@ -167,6 +184,7 @@ export class ProductsService {
       data: {
         ...productData,
         ...this.purchaseTaxData(updateProductDto, current),
+        ...this.reservationData(updateProductDto, current.reservationReleaseDate),
         returnEligible: effectiveEligible,
         receivedDate: effectiveReceivedDate,
         returnWindowDays: effectiveEligible

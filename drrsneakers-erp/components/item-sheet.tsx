@@ -37,6 +37,7 @@ export function ItemSheet({
     category: "",
     sku: "",
     size: "",
+    reservationReleaseDate: "",
     status: "DISPONIBLE",
     purchaseDate: new Date().toISOString().split("T")[0],
     supplier: "",
@@ -71,6 +72,7 @@ export function ItemSheet({
         sku: item.sku || "",
         size: item.size || "",
         status: item.status || "DISPONIBLE",
+        reservationReleaseDate: item.reservationReleaseDate?.split("T")[0] || "",
         purchaseDate: item.purchaseDate ? item.purchaseDate.split("T")[0] : new Date().toISOString().split("T")[0],
         supplier: item.supplier || "",
         purchasePrice: item.basePurchasePrice !== undefined ? String(item.basePurchasePrice) : item.purchasePrice ? String(item.purchasePrice) : "",
@@ -109,6 +111,7 @@ export function ItemSheet({
         sku: "",
         size: "",
         status: "DISPONIBLE",
+        reservationReleaseDate: "",
         purchaseDate: new Date().toISOString().split("T")[0],
         supplier: "",
         purchaseFiscalRegime: "",
@@ -218,6 +221,9 @@ export function ItemSheet({
         sku: formData.sku,
         size: formData.size,
         status: formData.status,
+        reservationReleaseDate: formData.reservationReleaseDate
+          ? `${formData.reservationReleaseDate}T00:00:00.000Z`
+          : null,
         purchaseDate: new Date(formData.purchaseDate).toISOString(),
         supplier: formData.supplier,
         purchasePrice: parseFloat(formData.purchasePrice) || 0,
@@ -410,6 +416,26 @@ export function ItemSheet({
                 </select>
               </div>
             </div>
+            {formData.status === "RESERVA" && (
+              <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+                <h3 className="text-sm font-semibold text-amber-700 dark:text-amber-400">Lanzamiento de la reserva</h3>
+                <div>
+                  <label htmlFor="reservation-release-date" className="mb-1 block text-xs font-medium text-muted-foreground">Fecha prevista de lanzamiento</label>
+                  <Input
+                    id="reservation-release-date"
+                    type="date"
+                    disabled={isGuest}
+                    value={formData.reservationReleaseDate}
+                    onChange={(e) => setFormData({ ...formData, reservationReleaseDate: e.target.value })}
+                    className="bg-background text-foreground disabled:opacity-60"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">Recibirás un correo 20 días antes para preparar la preventa. Si quedan menos de 20 días, se enviará en la siguiente revisión diaria a las 09:00 (hora de Madrid). Solo se avisa mientras el producto siga en Reserva.</p>
+                {formData.reservationReleaseDate && (
+                  <p className="text-sm font-medium text-amber-700 dark:text-amber-400">Lanzamiento previsto: {formatDate(formData.reservationReleaseDate)}</p>
+                )}
+              </div>
+            )}
             {isReturnInProgress && (
               <div className="mt-4 rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
                 <h3 className="text-lg font-bold text-red-700 dark:text-red-400">Importe a devolver</h3>
