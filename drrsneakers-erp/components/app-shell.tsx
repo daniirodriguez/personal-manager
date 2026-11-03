@@ -6,7 +6,6 @@ import { Sidebar } from "@/components/sidebar"
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [dark, setDark] = useState(true)
-  const [sidebarExpanded, setSidebarExpanded] = useState(false)
 
   const toggleTheme = () => {
     const next = !dark
@@ -16,8 +15,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh bg-background text-foreground">
-      <Sidebar onExpandedChange={setSidebarExpanded} />
-      <main className={`min-h-dvh min-w-0 flex-1 relative transition-[margin] duration-200 ease-out ${sidebarExpanded ? "ml-56" : "ml-16"}`}>
+      <Sidebar />
+      <main className="relative ml-56 min-h-dvh min-w-0 flex-1">
         <button
           type="button"
           onClick={toggleTheme}
