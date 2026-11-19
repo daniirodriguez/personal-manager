@@ -91,7 +91,6 @@ export function Inventory() {
     fiscalRegime: "",
     exportDestination: "",
     shipping: "",
-    payout: "",
   })
   const [sellForm, setSellForm] = useState(emptySellForm)
   
@@ -376,7 +375,6 @@ export function Inventory() {
           exportDestination:
             !isCash && sellForm.fiscalRegime === "EXPORTACION" ? sellForm.exportDestination || null : null,
           outboundShippingCost: sellForm.shipping !== "" ? Number(sellForm.shipping) : null,
-          salePayout: sellForm.payout !== "" ? Number(sellForm.payout) : null,
         })
       })
       if (res.ok) {
@@ -913,17 +911,10 @@ export function Inventory() {
                     )}
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Envío pagado por ti (€)</label>
-                    <Input type="number" step="0.01" min="0" value={sellForm.shipping} onChange={(e) => setSellForm({ ...sellForm, shipping: e.target.value })} placeholder="Opcional" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Importe recibido (€)</label>
-                    <Input type="number" step="0.01" min="0" value={sellForm.payout} onChange={(e) => setSellForm({ ...sellForm, payout: e.target.value })} placeholder="Opcional" />
-                  </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">Envío pagado por ti (€)</label>
+                  <Input type="number" step="0.01" min="0" value={sellForm.shipping} onChange={(e) => setSellForm({ ...sellForm, shipping: e.target.value })} placeholder="Opcional" />
                 </div>
-                <p className="text-xs text-muted-foreground">El importe recibido es lo que te ingresa la plataforma tras comisiones. Puedes rellenarlo más tarde en la ficha.</p>
                 <div className="flex gap-3"><Button type="button" variant="outline" className="flex-1" onClick={() => setSellModalOpen(false)}>Cancelar</Button><Button type="submit" className="flex-1">Confirmar</Button></div>
               </form>
             </div>
