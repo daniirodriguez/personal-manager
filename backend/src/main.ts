@@ -1,22 +1,36 @@
 import { NestFactory } from '@nestjs/core';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+
+/**
+ * Orígenes (dominios del frontend) que pueden llamar a la API desde un
+ * navegador. Variable CORS_ORIGINS, separados por comas. Ejemplo:
+ *   CORS_ORIGINS=https://mi-erp.vercel.app,http://localhost:3001
+ */
+function parseCorsOrigins(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.enableCors();
-/*
-  // 1. Habilitamos CORS seguro para que Vercel no sea bloqueado
-  app.enableCors({
-    origin: true, 
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true,
-  });
 
-  // 2. Le decimos al servidor que use el puerto dinámico de Render
-  await app.listen(process.env.PORT || 3000);*/
+  const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+  if (corsOrigins.length > 0) {
+    app.enableCors({ origin: corsOrigins });
+  } else {
+    // Sin CORS_ORIGINS se mantiene el comportamiento anterior (cualquier
+    // origen). El acceso a los datos lo protege igualmente el token.
+    new Logger('Bootstrap').warn(
+      'CORS_ORIGINS no está definida: la API acepta peticiones desde cualquier origen.',
+    );
+    app.enableCors();
+  }
+
   app.useGlobalPipes(new ValidationPipe());
 
   await app.listen(3000);
 }
-bootstrap();
+void bootstrap();

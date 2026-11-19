@@ -1,1 +1,7 @@
+# Copias de seguridad y volcados de la base de datos: contienen datos reales
+# (productos, usuarios, hashes de contraseñas). Nunca deben subirse al repositorio.
 supabase-backup-*.dump
+*.dump
+/backup.sql
+/*.sql
+/backups/

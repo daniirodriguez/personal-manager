@@ -6,15 +6,11 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
-import { createClient } from '@supabase/supabase-js'
+import { supabase } from "@/lib/supabase"
+import { apiFetch } from "@/lib/api"
 import { Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
-
-// Sustituye estos textos por las claves reales de tu proyecto
-const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
-const supabaseAnonKey = 'sb_publishable_...'
-const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 export function ItemSheet({ 
   item, 
@@ -212,7 +208,7 @@ export function ItemSheet({
       }
 
       // 2. ENVIAR TODO AL BACKEND DE NESTJS
-      const url = isEditing ? `${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${item.id}` : `${process.env.NEXT_PUBLIC_BACKEND_URL}/products`
+      const url = isEditing ? `/products/${item.id}` : "/products"
       const method = isEditing ? "PATCH" : "POST"
 
       const bodyData: any = {
@@ -276,7 +272,7 @@ export function ItemSheet({
         bodyData.accrualDate = null
       }
 
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(bodyData),

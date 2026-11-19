@@ -1,16 +1,89 @@
+// @nestjs/config y @nestjs/schedule se publican solo como módulos ES y Jest
+// no los carga. Se sustituyen por dobles mínimos: así, además, la prueba no
+// lee el archivo .env ni programa tareas.
+jest.mock('@nestjs/config', () => {
+  class ConfigService {
+    get(): undefined {
+      return undefined;
+    }
+    getOrThrow(key: string): never {
+      throw new Error(`Variable no disponible en las pruebas: ${key}`);
+    }
+  }
+  class ConfigModule {
+    static forRoot() {
+      return {
+        module: ConfigModule,
+        global: true,
+        providers: [ConfigService],
+        exports: [ConfigService],
+      };
+    }
+  }
+  return { ConfigModule, ConfigService };
+});
+jest.mock('@nestjs/schedule', () => {
+  class ScheduleModule {
+    static forRoot() {
+      return { module: ScheduleModule };
+    }
+  }
+  return { ScheduleModule, Cron: () => () => undefined };
+});
+
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { TokenVerifierService } from './../src/auth/token-verifier.service';
+import { PrismaService } from './../src/prisma/prisma.service';
+import { ReservationRemindersService } from './../src/products/reservation-reminders.service';
+import { ReturnRemindersService } from './../src/products/return-reminders.service';
 
-describe('AppController (e2e)', () => {
+/**
+ * Prueba la aplicación completa (módulos, guard global y controladores)
+ * SIN tocar la base de datos, Supabase ni el correo: esas tres piezas se
+ * sustituyen por dobles. Es seguro ejecutarla aunque .env apunte a producción.
+ */
+describe('API (e2e, sin servicios externos)', () => {
   let app: INestApplication<App>;
+
+  const product = { id: 'p1', name: 'Producto de prueba' };
+  const prisma = {
+    product: {
+      findMany: jest.fn().mockResolvedValue([product]),
+      findUnique: jest.fn().mockResolvedValue(product),
+      create: jest.fn().mockResolvedValue(product),
+      update: jest.fn().mockResolvedValue(product),
+      delete: jest.fn().mockResolvedValue(product),
+    },
+  };
+
+  const TOKENS: Record<string, object> = {
+    'token-admin': { sub: 'u-admin', app_metadata: { role: 'admin' } },
+    'token-guest': { sub: 'u-guest', app_metadata: { role: 'guest' } },
+    'token-sin-rol': { sub: 'u-nuevo', app_metadata: {} },
+  };
+  const tokenVerifier = {
+    verify: jest.fn((token: string) => Promise.resolve(TOKENS[token] ?? null)),
+  };
+
+  const as = (token: string) => ({ Authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider(TokenVerifierService)
+      .useValue(tokenVerifier)
+      .overrideProvider(ReturnRemindersService)
+      .useValue({})
+      .overrideProvider(ReservationRemindersService)
+      .useValue({})
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -20,10 +93,101 @@ describe('AppController (e2e)', () => {
     await app.close();
   });
 
-  it('/ (GET)', () => {
+  beforeEach(() => {
+    Object.values(prisma.product).forEach((mock) => mock.mockClear());
+  });
+
+  it('GET / es pública (comprobación de salud)', () => {
     return request(app.getHttpServer())
       .get('/')
       .expect(200)
       .expect('Hello World!');
+  });
+
+  describe('sin token', () => {
+    it.each([
+      ['get', '/products'],
+      ['get', '/products/p1'],
+      ['post', '/products'],
+      ['patch', '/products/p1'],
+      ['delete', '/products/p1'],
+    ] as const)(
+      '%s %s → 401 y no llega a la base de datos',
+      async (method, path) => {
+        await request(app.getHttpServer())[method](path).send({}).expect(401);
+        Object.values(prisma.product).forEach((mock) =>
+          expect(mock).not.toHaveBeenCalled(),
+        );
+      },
+    );
+
+    it('un token inventado → 401', async () => {
+      await request(app.getHttpServer())
+        .get('/products')
+        .set(as('inventado'))
+        .expect(401);
+      expect(prisma.product.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('usuario registrado sin rol', () => {
+    it('GET /products → 403', async () => {
+      await request(app.getHttpServer())
+        .get('/products')
+        .set(as('token-sin-rol'))
+        .expect(403);
+      expect(prisma.product.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('invitado', () => {
+    it('puede leer', async () => {
+      await request(app.getHttpServer())
+        .get('/products')
+        .set(as('token-guest'))
+        .expect(200)
+        .expect([product]);
+    });
+
+    it.each([
+      ['post', '/products'],
+      ['patch', '/products/p1'],
+      ['delete', '/products/p1'],
+    ] as const)('%s %s → 403', async (method, path) => {
+      await request(app.getHttpServer())
+        [method](path)
+        .set(as('token-guest'))
+        .send({ name: 'x' })
+        .expect(403);
+      expect(prisma.product.create).not.toHaveBeenCalled();
+      expect(prisma.product.update).not.toHaveBeenCalled();
+      expect(prisma.product.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('administrador', () => {
+    it('puede leer', async () => {
+      await request(app.getHttpServer())
+        .get('/products')
+        .set(as('token-admin'))
+        .expect(200)
+        .expect([product]);
+    });
+
+    it('puede borrar', async () => {
+      await request(app.getHttpServer())
+        .delete('/products/p1')
+        .set(as('token-admin'))
+        .expect(200);
+      expect(prisma.product.delete).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('las rutas del antiguo módulo users ya no existen', async () => {
+    await request(app.getHttpServer())
+      .post('/users')
+      .set(as('token-admin'))
+      .send({ email: 'a@example.com', password: 'x', role: 'ADMIN' })
+      .expect(404);
   });
 });

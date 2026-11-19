@@ -8,6 +8,8 @@ import { DateRange } from "react-day-picker"
 import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { LoadError } from "@/components/load-error"
+import { describeFetchFailure, fetchProductList } from "@/lib/api"
 // Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
 import { ChartConfig, ChartContainer } from "@/components/ui/chart" 
 import { Badge } from "@/components/ui/badge"
@@ -63,6 +65,7 @@ const CustomXAxisTick = ({ x, y, payload, data }: any) => {
 
 export function Dashboard() {
   const [products, setProducts] = useState<any[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   
   const [date, setDate] = useState<DateRange | undefined>({
     from: new Date(2026, 0, 1),
@@ -75,20 +78,21 @@ export function Dashboard() {
   const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
   const platforms = Array.from(new Set(products.map(p => p.sellPlatform).filter(Boolean))).sort()
 
-  useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`La API respondió con ${res.status}`)
-        return res.json()
-      })
+  const loadProducts = () => {
+    fetchProductList()
       .then((data) => {
-        if (!Array.isArray(data)) throw new Error("La API no devolvió una lista de productos")
         setProducts(data)
+        setLoadError(null)
       })
       .catch((err) => {
         console.error("Error al cargar dashboard:", err)
+        setLoadError(describeFetchFailure(err))
         setProducts([])
       })
+  }
+
+  useEffect(() => {
+    loadProducts()
   }, [])
 
   // --- ESTADOS Y LÓGICA PARA NAVEGAR POR EL GRÁFICO ---
@@ -330,6 +334,7 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6">
+      {loadError && <LoadError message={loadError} onRetry={loadProducts} />}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground tracking-tight">Dashboard</h1>

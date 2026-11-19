@@ -2,7 +2,9 @@
 "use client"
 
 import { useState, useEffect, useMemo, useRef } from "react"
-import { createClient } from '@supabase/supabase-js'
+import { useUserRole } from "@/components/auth-guard"
+import { LoadError } from "@/components/load-error"
+import { apiFetch, describeFetchFailure, fetchProductList } from "@/lib/api"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -47,10 +49,6 @@ import {
   SheetDescription 
 } from "@/components/ui/sheet"
 
-const supabaseUrl = 'https://TU-PROYECTO.supabase.co'
-const supabaseAnonKey = 'sb_publishable_...'
-const supabase = createClient(supabaseUrl, supabaseAnonKey)
-
 function fmt(n: number | null) {
   if (n == null) return "—"
   return new Intl.NumberFormat("es-ES", {
@@ -64,8 +62,9 @@ function fmt(n: number | null) {
 const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCION"]
 
 export function Inventory() {
-  const [userRole, setUserRole] = useState<string>('guest')
+  const userRole = useUserRole()
   const [products, setProducts] = useState<any[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   
   // ESTADOS PARA LOS FILTROS
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
@@ -96,32 +95,20 @@ export function Inventory() {
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   const fetchProducts = () => {
-    fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`)
-      .then((res) => res.json())
+    fetchProductList()
       .then((data) => {
-        if (Array.isArray(data)) setProducts(data)
-        else setProducts([])
+        setProducts(data)
+        setLoadError(null)
       })
       .catch((err) => {
         console.error("Error al cargar datos:", err)
+        setLoadError(describeFetchFailure(err))
         setProducts([])
       })
   }
 
   useEffect(() => {
     fetchProducts()
-    
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user?.app_metadata?.role) {
-        setUserRole(session.user.app_metadata.role)
-      }
-    })
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserRole(session?.user?.app_metadata?.role || 'guest')
-    })
-
-    return () => subscription.unsubscribe()
   }, [])
 
   // EXTRACCIÓN DINÁMICA DE PLATAFORMAS (Lee las que existen en la BD)
@@ -301,7 +288,7 @@ export function Inventory() {
         }
 
         try {
-          const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products`, {
+          const res = await apiFetch("/products", {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyData)
@@ -326,7 +313,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, { method: 'DELETE' })
+      const res = await apiFetch(`/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
     } catch (err) {
       console.error("Error al borrar:", err)
@@ -346,7 +333,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToSell || !sellForm.price) return
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToSell.id}`, {
+      const res = await apiFetch(`/products/${itemToSell.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -377,7 +364,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToEnviado) return
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToEnviado.id}`, {
+      const res = await apiFetch(`/products/${itemToEnviado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'PENDIENTE' })
@@ -402,7 +389,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToCobrado) return
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${itemToCobrado.id}`, {
+      const res = await apiFetch(`/products/${itemToCobrado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'VENDIDO', isCollected: true })
@@ -421,7 +408,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!window.confirm("¿Deshacer venta y devolver al stock?")) return
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
+      const res = await apiFetch(`/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'DISPONIBLE', sellPrice: null, sellPlatform: null, sellDate: null, isCollected: false })
@@ -435,7 +422,7 @@ export function Inventory() {
   const actualizarEstadoPago = async (id: number, isPaid: boolean) => {
     if (userRole !== 'admin') return
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
+      const response = await apiFetch(`/products/${id}`, {
         method: 'PATCH', 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isPaid }),
@@ -451,7 +438,7 @@ export function Inventory() {
   const actualizarEstadoCobro = async (id: string, isCollected: boolean) => {
     if (userRole !== 'admin') return
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/products/${id}`, {
+      const response = await apiFetch(`/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isCollected }),
@@ -472,6 +459,7 @@ export function Inventory() {
   return (
     <TooltipProvider>
       <div className="flex w-full min-w-0 max-w-full flex-col gap-4 relative min-h-screen pb-12">
+        {loadError && <LoadError message={loadError} onRetry={fetchProducts} />}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
