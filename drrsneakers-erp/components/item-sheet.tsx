@@ -1,15 +1,15 @@
 // @ts-nocheck
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
 import { supabase } from "@/lib/supabase"
-import { apiFetch } from "@/lib/api"
+import { apiFetch, describeApiError } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
-import { invoiceViewUrl } from "@/lib/invoices"
+import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
 import { Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
@@ -70,11 +70,13 @@ export function ItemSheet({
     outboundShippingCost: "",
     fiscalRegime: "",
     exportDestination: "",
-    refundReceived: false,
   })
 
   // Declaramos los estados de la factura SOLO UNA VEZ aquí
   const [facturaFile, setFacturaFile] = useState<File | null>(null)
+  // Factura guardada marcada para quitar; se aplica al guardar.
+  const [removeFactura, setRemoveFactura] = useState(false)
+  const facturaInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
@@ -113,10 +115,10 @@ export function ItemSheet({
         purchaseVatRate: item.purchaseVatRate != null ? String(item.purchaseVatRate) : "",
         fiscalRegime: item.fiscalRegime || "",
         exportDestination: item.exportDestination || "",
-        refundReceived: item.status === "DEVOLUCION" && item.isCollected === true,
       })
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
+      setRemoveFactura(false)
     } else {
       // Reset para nuevo artículo
       setFormData({
@@ -145,9 +147,9 @@ export function ItemSheet({
         outboundShippingCost: "",
         fiscalRegime: "",
         exportDestination: "",
-        refundReceived: false,
       })
       setFacturaFile(null)
+      setRemoveFactura(false)
     }
   }, [item, open])
 
@@ -203,7 +205,8 @@ export function ItemSheet({
       setUploading(true) 
       
       // 1. SUBIDA A SUPABASE (Si has seleccionado un archivo)
-      let finalFacturaUrl = item?.facturaUrl || null
+      const previousFacturaUrl: string | null = item?.facturaUrl || null
+      let finalFacturaUrl = removeFactura ? null : previousFacturaUrl
 
       if (facturaFile) {
         const fileExt = facturaFile.name.split('.').pop()
@@ -275,8 +278,6 @@ export function ItemSheet({
             : null,
       }
 
-      if (formData.status === "DEVOLUCION") bodyData.isCollected = formData.refundReceived
-
       if (showSellFields) {
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
         bodyData.sellPlatform = formData.paymentMethod === "EFECTIVO" ? "Efectivo" : (formData.sellPlatform || null)
@@ -298,6 +299,12 @@ export function ItemSheet({
       })
 
       if (res.ok) {
+        // La factura anterior ya no está enlazada (se quitó o se sustituyó):
+        // se borra el archivo para no dejarlo huérfano en el almacén.
+        if (previousFacturaUrl && previousFacturaUrl !== finalFacturaUrl) {
+          const removed = await removeInvoiceFile(previousFacturaUrl)
+          if (!removed) alert("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.")
+        }
         onOpenChange(false)
         if (onSaved) onSaved()
       } else {
@@ -309,6 +316,25 @@ export function ItemSheet({
       alert("No se pudo conectar con el servidor.")
     } finally {
       setUploading(false)
+    }
+  }
+
+  // Al recibir el reembolso, la devolución se cierra borrando el artículo.
+  const handleRefundReceived = async () => {
+    if (isGuest || !item?.id) return
+    const amount = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(item.purchasePrice) || 0)
+    if (!window.confirm(`¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`)) return
+    try {
+      const res = await apiFetch(`/products/${item.id}`, { method: "DELETE" })
+      if (res.ok) {
+        onOpenChange(false)
+        if (onSaved) onSaved()
+      } else {
+        alert("No se pudo cerrar la devolución. " + describeApiError(res.status))
+      }
+    } catch (err) {
+      console.error("Error al cerrar la devolución:", err)
+      alert("No se pudo conectar con el servidor.")
     }
   }
 
@@ -451,39 +477,20 @@ export function ItemSheet({
                 )}
               </div>
             )}
-            {isReturnInProgress && !formData.refundReceived && (
+            {isReturnInProgress && (
               <div className="mt-4 rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
                 <h3 className="text-lg font-bold text-red-700 dark:text-red-400">Importe a devolver</h3>
                 <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-tight text-red-700 sm:text-5xl dark:text-red-400">
                   {new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(expectedRefund)}
                 </p>
                 <p className="mt-3 text-sm text-red-700 dark:text-red-300">Precio de compra pendiente de recuperar.</p>
-                {!isGuest && (
+                {!isGuest && isEditing && item?.status === "DEVOLUCION" && (
                   <Button
                     type="button"
-                    onClick={() => setFormData({ ...formData, refundReceived: true })}
+                    onClick={handleRefundReceived}
                     className="mt-5 bg-emerald-600 text-white hover:bg-emerald-700"
                   >
                     Reembolso recibido
-                  </Button>
-                )}
-              </div>
-            )}
-            {isReturnInProgress && formData.refundReceived && (
-              <div className="mt-4 rounded-2xl border-2 border-emerald-500/60 bg-emerald-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
-                <h3 className="text-lg font-bold text-emerald-700 dark:text-emerald-400">Reembolso recibido</h3>
-                <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-tight text-emerald-700 sm:text-5xl dark:text-emerald-400">
-                  {new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(expectedRefund)}
-                </p>
-                <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300">Devolución cerrada. Guarda los cambios para confirmarlo.</p>
-                {!isGuest && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setFormData({ ...formData, refundReceived: false })}
-                    className="mt-5"
-                  >
-                    Marcar como pendiente
                   </Button>
                 )}
               </div>
@@ -620,10 +627,14 @@ export function ItemSheet({
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   id="factura-file"
+                  ref={facturaInputRef}
                   disabled={isGuest}
                   type="file"
                   accept=".pdf,image/*"
-                  onChange={(e) => setFacturaFile(e.target.files?.[0] || null)}
+                  onChange={(e) => {
+                    setFacturaFile(e.target.files?.[0] || null)
+                    setRemoveFactura(false)
+                  }}
                   className="sr-only"
                 />
 
@@ -647,12 +658,29 @@ export function ItemSheet({
                     <span className="truncate text-xs text-muted-foreground">
                       {facturaFile
                         ? facturaFile.name
-                        : "PDF, JPG, PNG u otra imagen"}
+                        : removeFactura
+                          ? "La factura actual se quitará al guardar"
+                          : "PDF, JPG, PNG u otra imagen"}
                     </span>
                   </span>
                 </label>
 
-                {isEditing && item?.facturaUrl && (
+                {facturaFile && !isGuest && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-20 px-5 text-xs"
+                    onClick={() => {
+                      setFacturaFile(null)
+                      if (facturaInputRef.current) facturaInputRef.current.value = ""
+                    }}
+                  >
+                    Descartar archivo
+                  </Button>
+                )}
+
+                {isEditing && item?.facturaUrl && !removeFactura && !facturaFile && (
                   <Button
                     type="button"
                     variant="outline"
@@ -662,6 +690,30 @@ export function ItemSheet({
                   >
                     Ver actual
                   </Button>
+                )}
+
+                {isEditing && item?.facturaUrl && !isGuest && !facturaFile && (
+                  removeFactura ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-20 px-5 text-xs"
+                      onClick={() => setRemoveFactura(false)}
+                    >
+                      Deshacer
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-20 px-5 text-xs text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                      onClick={() => setRemoveFactura(true)}
+                    >
+                      Quitar factura
+                    </Button>
+                  )
                 )}
               </div>
             </div>

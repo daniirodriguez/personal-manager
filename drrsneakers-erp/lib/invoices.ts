@@ -44,3 +44,15 @@ export async function invoiceViewUrl(stored: string | null | undefined): Promise
   }
   return data.signedUrl
 }
+
+/**
+ * Borra el archivo de una factura del almacén. Devuelve false si no se ha
+ * podido (por ejemplo, si falta la política de borrado del bucket): el
+ * llamador decide si avisar, porque el producto ya no la enlaza.
+ */
+export async function removeInvoiceFile(stored: string | null | undefined): Promise<boolean> {
+  const path = invoicePath(stored)
+  if (!path) return false
+  const { data, error } = await supabase.storage.from(BUCKET).remove([path])
+  return !error && (data?.length ?? 0) > 0
+}
