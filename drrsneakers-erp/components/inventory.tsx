@@ -83,7 +83,17 @@ export function Inventory() {
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
-  const [sellForm, setSellForm] = useState({ price: "", platform: "", date: todayInMadrid() })
+  const emptySellForm = () => ({
+    price: "",
+    paymentMethod: "PLATAFORMA",
+    platform: "",
+    date: todayInMadrid(),
+    fiscalRegime: "",
+    exportDestination: "",
+    shipping: "",
+    payout: "",
+  })
+  const [sellForm, setSellForm] = useState(emptySellForm)
   
   const [enviadoModalOpen, setEnviadoModalOpen] = useState(false)
   const [itemToEnviado, setItemToEnviado] = useState<any | null>(null)
@@ -342,7 +352,7 @@ export function Inventory() {
     e.stopPropagation()
     if (userRole !== 'admin') return
     setItemToSell(item)
-    setSellForm({ price: "", platform: "", date: todayInMadrid() })
+    setSellForm(emptySellForm())
     setSellModalOpen(true)
   }
 
@@ -350,6 +360,7 @@ export function Inventory() {
     e.preventDefault()
     if (userRole !== 'admin') return
     if (!itemToSell || !sellForm.price) return
+    const isCash = sellForm.paymentMethod === "EFECTIVO"
     try {
       const res = await apiFetch(`/products/${itemToSell.id}`, {
         method: 'PATCH',
@@ -357,9 +368,15 @@ export function Inventory() {
         body: JSON.stringify({
           status: 'ENVIO',
           sellPrice: parseFloat(sellForm.price),
-          sellPlatform: sellForm.platform,
+          sellPlatform: isCash ? "Efectivo" : sellForm.platform,
           sellDate: new Date(sellForm.date).toISOString(),
           isCollected: false,
+          // Mismo criterio que la ficha: el efectivo no lleva régimen de venta.
+          fiscalRegime: isCash ? null : sellForm.fiscalRegime || null,
+          exportDestination:
+            !isCash && sellForm.fiscalRegime === "EXPORTACION" ? sellForm.exportDestination || null : null,
+          outboundShippingCost: sellForm.shipping !== "" ? Number(sellForm.shipping) : null,
+          salePayout: sellForm.payout !== "" ? Number(sellForm.payout) : null,
         })
       })
       if (res.ok) {
@@ -818,9 +835,95 @@ export function Inventory() {
             <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4">
               <div className="space-y-1"><h2 className="text-lg font-semibold tracking-tight">Registrar Venta</h2></div>
               <form onSubmit={handleConfirmSell} className="space-y-4">
-                <div><Input type="number" step="0.01" value={sellForm.price} onChange={(e) => setSellForm({ ...sellForm, price: e.target.value })} required placeholder="Precio de venta" /></div>
-                <div><Input placeholder="Plataforma (ej. Vinted)" value={sellForm.platform} onChange={(e) => setSellForm({ ...sellForm, platform: e.target.value })} required /></div>
-                <div><Input type="date" value={sellForm.date} onChange={(e) => setSellForm({ ...sellForm, date: e.target.value })} required /></div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Precio de venta (€)</label>
+                    <Input type="number" step="0.01" min="0" value={sellForm.price} onChange={(e) => setSellForm({ ...sellForm, price: e.target.value })} required placeholder="0.00" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Fecha de venta</label>
+                    <Input type="date" value={sellForm.date} onChange={(e) => setSellForm({ ...sellForm, date: e.target.value })} required />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Medio de cobro</label>
+                    <select
+                      value={sellForm.paymentMethod}
+                      onChange={(e) => {
+                        const paymentMethod = e.target.value
+                        setSellForm({
+                          ...sellForm,
+                          paymentMethod,
+                          fiscalRegime: paymentMethod === "EFECTIVO" ? "" : sellForm.fiscalRegime,
+                          exportDestination: paymentMethod === "EFECTIVO" ? "" : sellForm.exportDestination,
+                        })
+                      }}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                    >
+                      <option value="PLATAFORMA">Plataforma / transferencia</option>
+                      <option value="EFECTIVO">Efectivo</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Plataforma</label>
+                    {sellForm.paymentMethod === "EFECTIVO" ? (
+                      <div className="flex h-10 items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">Efectivo</div>
+                    ) : (
+                      <Input placeholder="Vinted, Wallapop..." value={sellForm.platform} onChange={(e) => setSellForm({ ...sellForm, platform: e.target.value })} required />
+                    )}
+                  </div>
+                </div>
+                {sellForm.paymentMethod !== "EFECTIVO" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className={sellForm.fiscalRegime === "EXPORTACION" ? "" : "col-span-2"}>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1">Régimen fiscal</label>
+                      <select
+                        value={sellForm.fiscalRegime}
+                        onChange={(e) => setSellForm({ ...sellForm, fiscalRegime: e.target.value, exportDestination: e.target.value === "EXPORTACION" ? sellForm.exportDestination : "" })}
+                        required
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                      >
+                        <option value="">Seleccionar régimen</option>
+                        <option value="REBU">REBU</option>
+                        <option value="GENERAL_21">Régimen general — 21 %</option>
+                        <option value="GENERAL_10">Régimen general — 10 %</option>
+                        <option value="INTRACOMUNITARIA">Intracomunitaria</option>
+                        <option value="EXPORTACION">Exportación</option>
+                      </select>
+                    </div>
+                    {sellForm.fiscalRegime === "EXPORTACION" && (
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground block mb-1">Destino</label>
+                        <select
+                          value={sellForm.exportDestination}
+                          onChange={(e) => setSellForm({ ...sellForm, exportDestination: e.target.value })}
+                          required
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                        >
+                          <option value="">Seleccionar destino</option>
+                          <option value="CANARIAS">Canarias</option>
+                          <option value="CEUTA_MELILLA">Ceuta y Melilla</option>
+                          <option value="UNION_EUROPEA">Unión Europea</option>
+                          <option value="ESTADOS_UNIDOS">Estados Unidos</option>
+                          <option value="OTRO_PAIS">Otro país</option>
+                          <option value="OTRO">Otro destino</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Envío pagado por ti (€)</label>
+                    <Input type="number" step="0.01" min="0" value={sellForm.shipping} onChange={(e) => setSellForm({ ...sellForm, shipping: e.target.value })} placeholder="Opcional" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1">Importe recibido (€)</label>
+                    <Input type="number" step="0.01" min="0" value={sellForm.payout} onChange={(e) => setSellForm({ ...sellForm, payout: e.target.value })} placeholder="Opcional" />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">El importe recibido es lo que te ingresa la plataforma tras comisiones. Puedes rellenarlo más tarde en la ficha.</p>
                 <div className="flex gap-3"><Button type="button" variant="outline" className="flex-1" onClick={() => setSellModalOpen(false)}>Cancelar</Button><Button type="submit" className="flex-1">Confirmar</Button></div>
               </form>
             </div>

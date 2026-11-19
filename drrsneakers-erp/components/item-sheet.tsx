@@ -850,6 +850,47 @@ export function ItemSheet({
                 />
               </div>
 
+              {/* Envío de salida e importe recibido */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">
+                    Envío pagado por ti (€)
+                  </label>
+                  <Input
+                    disabled={isGuest}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.outboundShippingCost}
+                    onChange={(e) =>
+                      setFormData({ ...formData, outboundShippingCost: e.target.value })
+                    }
+                    placeholder="0.00"
+                    className="bg-background text-foreground disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">
+                    Importe recibido (€)
+                  </label>
+                  <Input
+                    disabled={isGuest}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.salePayout}
+                    onChange={(e) =>
+                      setFormData({ ...formData, salePayout: e.target.value })
+                    }
+                    placeholder="0.00"
+                    className="bg-background text-foreground disabled:opacity-60"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground -mt-1">
+                El envío se resta del beneficio. El importe recibido es lo que te ingresa la plataforma tras comisiones; es informativo y no cambia el beneficio.
+              </p>
+
               {/* Fecha de devengo */}
               <div>
                 <label className="text-xs font-medium text-muted-foreground block mb-1">
