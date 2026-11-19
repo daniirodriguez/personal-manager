@@ -67,9 +67,10 @@ export function Dashboard() {
   const [products, setProducts] = useState<any[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   
+  const thisYear = new Date().getFullYear()
   const [date, setDate] = useState<DateRange | undefined>({
-    from: new Date(2026, 0, 1),
-    to: new Date(2026, 11, 31),
+    from: new Date(thisYear, 0, 1),
+    to: new Date(thisYear, 11, 31),
   })
 
   const [selectedPlatform, setSelectedPlatform] = useState<string>("")
@@ -144,11 +145,12 @@ export function Dashboard() {
 
   // Cobros pendientes de ventas + reembolsos pendientes de compras en devolución.
   // Las devoluciones no se consideran ventas y su importe esperado es el precio de compra.
-  const reembolsosPendientes = filteredProducts
-    .filter((p) => (p.status === 'DEVOLUCION' || p.status === 'DEVOLUCIÓN') && !p.isCollected)
+  // Como «Capital en stock» y «Pagos pendientes», es un estado actual: no depende del filtro de fechas.
+  const reembolsosPendientes = products
+    .filter((p) => p.status === 'DEVOLUCION' && !p.isCollected)
     .reduce((sum, p) => sum + (Number(p.purchasePrice) || 0), 0)
 
-  const cobrosPendientesVentas = filteredProducts
+  const cobrosPendientesVentas = products
     .filter((p) => (p.status === 'PENDIENTE' || p.status === 'ENVIO') && !p.isCollected && p.sellPrice != null)
     .reduce((sum, p) => sum + (Number(p.sellPrice) || 0), 0)
 
@@ -298,7 +300,7 @@ export function Dashboard() {
       icon: ArrowDownCircle,
       sub: (
         <span className="flex flex-col gap-0.5">
-          <span>Envíos por cobrar</span>
+          <span>Histórico: envíos por cobrar</span>
           <span className="italic text-muted-foreground">Reembolsos: {fmt(reembolsosPendientes)}</span>
         </span>
       ),
@@ -363,7 +365,7 @@ export function Dashboard() {
                     format(date.from, "d LLL, y", { locale: es })
                   )
                 ) : (
-                  <span>Selecciona un rango</span>
+                  <span>Todo el tiempo</span>
                 )}
               </Button>
             </PopoverTrigger>
@@ -374,16 +376,16 @@ export function Dashboard() {
                 <Button 
                   variant="ghost" 
                   className="justify-start text-sm h-8"
-                  onClick={() => setDate({ from: new Date(2024, 0, 1), to: new Date() })}
+                  onClick={() => setDate(undefined)}
                 >
                   Todo el tiempo
                 </Button>
                 <Button 
                   variant="ghost" 
                   className="justify-start text-sm h-8"
-                  onClick={() => setDate({ from: new Date(2026, 0, 1), to: new Date(2026, 11, 31) })}
+                  onClick={() => setDate({ from: new Date(thisYear, 0, 1), to: new Date(thisYear, 11, 31) })}
                 >
-                  Año 2026
+                  Este año ({thisYear})
                 </Button>
                 <Button 
                   variant="ghost" 

@@ -4,7 +4,9 @@
 import { useState, useEffect, useMemo, useRef } from "react"
 import { useUserRole } from "@/components/auth-guard"
 import { LoadError } from "@/components/load-error"
-import { apiFetch, describeFetchFailure, fetchProductList } from "@/lib/api"
+import { apiFetch, describeApiError, describeFetchFailure, fetchProductList } from "@/lib/api"
+import { todayInMadrid } from "@/lib/dates"
+import { invoiceViewUrl } from "@/lib/invoices"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -81,7 +83,7 @@ export function Inventory() {
 
   const [sellModalOpen, setSellModalOpen] = useState(false)
   const [itemToSell, setItemToSell] = useState<any | null>(null)
-  const [sellForm, setSellForm] = useState({ price: "", platform: "", date: new Date().toISOString().split("T")[0] })
+  const [sellForm, setSellForm] = useState({ price: "", platform: "", date: todayInMadrid() })
   
   const [enviadoModalOpen, setEnviadoModalOpen] = useState(false)
   const [itemToEnviado, setItemToEnviado] = useState<any | null>(null)
@@ -93,6 +95,20 @@ export function Inventory() {
   const importTypeRef = useRef<'DISPONIBLE' | 'VENDIDO'>('DISPONIBLE')
   
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
+
+  // Avisa cuando el servidor rechaza una operación o no se puede contactar con él.
+  const notifyFailure = (action: string, res?: Response) => {
+    const reason = res ? describeApiError(res.status) : describeFetchFailure(null)
+    alert(`No se ha podido ${action}.\n${reason}`)
+  }
+
+  const openInvoicePreview = async (stored: string) => {
+    try {
+      setInvoicePreview(await invoiceViewUrl(stored))
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "No se ha podido abrir la factura.")
+    }
+  }
 
   const fetchProducts = () => {
     fetchProductList()
@@ -195,7 +211,7 @@ export function Inventory() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `WTS-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `WTS-${todayInMadrid()}.csv`
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -315,8 +331,10 @@ export function Inventory() {
     try {
       const res = await apiFetch(`/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
+      else notifyFailure("borrar el artículo", res)
     } catch (err) {
       console.error("Error al borrar:", err)
+      notifyFailure("borrar el artículo")
     }
   }
 
@@ -324,7 +342,7 @@ export function Inventory() {
     e.stopPropagation()
     if (userRole !== 'admin') return
     setItemToSell(item)
-    setSellForm({ price: "", platform: "", date: new Date().toISOString().split("T")[0] })
+    setSellForm({ price: "", platform: "", date: todayInMadrid() })
     setSellModalOpen(true)
   }
 
@@ -347,9 +365,10 @@ export function Inventory() {
       if (res.ok) {
         setSellModalOpen(false)
         fetchProducts()
-      }
+      } else notifyFailure("registrar la venta", res)
     } catch (err) {
       console.error("Error al vender:", err)
+      notifyFailure("registrar la venta")
     }
   }
 
@@ -372,9 +391,10 @@ export function Inventory() {
       if (res.ok) {
         setEnviadoModalOpen(false)
         fetchProducts()
-      }
+      } else notifyFailure("marcar el envío", res)
     } catch (err) {
       console.error("Error al enviar:", err)
+      notifyFailure("marcar el envío")
     }
   }
 
@@ -397,9 +417,10 @@ export function Inventory() {
       if (res.ok) {
         setCobradoModalOpen(false)
         fetchProducts()
-      }
+      } else notifyFailure("marcar el cobro", res)
     } catch (err) {
       console.error("Error al cobrar:", err)
+      notifyFailure("marcar el cobro")
     }
   }
 
@@ -411,15 +432,28 @@ export function Inventory() {
       const res = await apiFetch(`/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'DISPONIBLE', sellPrice: null, sellPlatform: null, sellDate: null, isCollected: false })
+        body: JSON.stringify({
+          status: 'DISPONIBLE',
+          sellPrice: null,
+          sellPlatform: null,
+          sellDate: null,
+          accrualDate: null,
+          fiscalRegime: null,
+          exportDestination: null,
+          salePayout: null,
+          outboundShippingCost: null,
+          isCollected: false,
+        })
       })
       if (res.ok) fetchProducts()
+      else notifyFailure("deshacer la venta", res)
     } catch (err) {
       console.error("Error al deshacer:", err)
+      notifyFailure("deshacer la venta")
     }
   }
 
-  const actualizarEstadoPago = async (id: number, isPaid: boolean) => {
+  const actualizarEstadoPago = async (id: string, isPaid: boolean) => {
     if (userRole !== 'admin') return
     try {
       const response = await apiFetch(`/products/${id}`, {
@@ -429,9 +463,10 @@ export function Inventory() {
       });
       if (response.ok) {
         setProducts((prev) => prev.map((p) => p.id === id ? { ...p, isPaid } : p));
-      }
+      } else notifyFailure("actualizar el pago", response)
     } catch (error) {
       console.error("Error de red al actualizar el pago:", error);
+      notifyFailure("actualizar el pago")
     }
   };
 
@@ -445,9 +480,10 @@ export function Inventory() {
       })
       if (response.ok) {
         setProducts((prev) => prev.map((p) => p.id === id ? { ...p, isCollected } : p))
-      }
+      } else notifyFailure("actualizar el cobro", response)
     } catch (error) {
       console.error("Error de red al actualizar el cobro:", error)
+      notifyFailure("actualizar el cobro")
     }
   }
 
@@ -667,7 +703,7 @@ export function Inventory() {
                             )}
 
                             {item.facturaUrl && (
-                              <Tooltip><TooltipTrigger onClick={(e) => { e.stopPropagation(); setInvoicePreview(item.facturaUrl) }} className="inline-flex items-center justify-center size-7 rounded-md text-blue-600 hover:bg-blue-50"><FileText className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Ver factura</TooltipContent></Tooltip>
+                              <Tooltip><TooltipTrigger onClick={(e) => { e.stopPropagation(); openInvoicePreview(item.facturaUrl) }} className="inline-flex items-center justify-center size-7 rounded-md text-blue-600 hover:bg-blue-50"><FileText className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Ver factura</TooltipContent></Tooltip>
                             )}
 
                             {userRole === 'admin' && (

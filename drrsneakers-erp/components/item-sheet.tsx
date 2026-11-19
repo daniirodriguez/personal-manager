@@ -8,9 +8,25 @@ import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
 import { supabase } from "@/lib/supabase"
 import { apiFetch } from "@/lib/api"
+import { todayInMadrid } from "@/lib/dates"
+import { invoiceViewUrl } from "@/lib/invoices"
 import { Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
+
+// La pestaña se abre antes de pedir el enlace: si se abriera después de
+// esperar, el navegador la bloquearía como ventana emergente.
+async function openInvoiceInNewTab(stored: string) {
+  const tab = window.open("", "_blank")
+  try {
+    const url = await invoiceViewUrl(stored)
+    if (tab) tab.location.href = url
+    else window.location.href = url
+  } catch (err) {
+    tab?.close()
+    alert(err instanceof Error ? err.message : "No se ha podido abrir la factura.")
+  }
+}
 
 export function ItemSheet({ 
   item, 
@@ -35,7 +51,7 @@ export function ItemSheet({
     size: "",
     reservationReleaseDate: "",
     status: "DISPONIBLE",
-    purchaseDate: new Date().toISOString().split("T")[0],
+    purchaseDate: todayInMadrid(),
     supplier: "",
     purchaseFiscalRegime: "",
     purchaseVatRate: "",
@@ -44,7 +60,7 @@ export function ItemSheet({
     isPaid: true,
     sellPlatform: "",
     paymentMethod: "PLATAFORMA",
-    sellDate: new Date().toISOString().split("T")[0],
+    sellDate: todayInMadrid(),
     accrualDate: "",
     sellPrice: "",
     returnEligible: false,
@@ -69,14 +85,14 @@ export function ItemSheet({
         size: item.size || "",
         status: item.status || "DISPONIBLE",
         reservationReleaseDate: item.reservationReleaseDate?.split("T")[0] || "",
-        purchaseDate: item.purchaseDate ? item.purchaseDate.split("T")[0] : new Date().toISOString().split("T")[0],
+        purchaseDate: item.purchaseDate ? item.purchaseDate.split("T")[0] : todayInMadrid(),
         supplier: item.supplier || "",
         purchasePrice: item.basePurchasePrice !== undefined ? String(item.basePurchasePrice) : item.purchasePrice ? String(item.purchasePrice) : "",
         additionalPrice: item.extraCosts !== undefined ? String(item.extraCosts) : item.additionalPrice ? String(item.additionalPrice) : "",
         isPaid: item.isPaid ?? true,
         sellPlatform: item.salePlatform || item.sellPlatform || "",
         paymentMethod: (item.salePlatform || item.sellPlatform || "").toLowerCase() === "efectivo" ? "EFECTIVO" : "PLATAFORMA",
-        sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : new Date().toISOString().split("T")[0],
+        sellDate: item.saleDate ? item.saleDate.split("T")[0] : item.sellDate ? item.sellDate.split("T")[0] : todayInMadrid(),
         accrualDate: item.accrualDate ? item.accrualDate.split("T")[0] : "",
         sellPrice: item.salePrice !== undefined && item.salePrice !== null ? String(item.salePrice) : item.sellPrice ? String(item.sellPrice) : "",
         returnEligible: item.returnEligible ?? false,
@@ -108,7 +124,7 @@ export function ItemSheet({
         size: "",
         status: "DISPONIBLE",
         reservationReleaseDate: "",
-        purchaseDate: new Date().toISOString().split("T")[0],
+        purchaseDate: todayInMadrid(),
         supplier: "",
         purchaseFiscalRegime: "",
         purchaseVatRate: "",
@@ -117,7 +133,7 @@ export function ItemSheet({
         isPaid: true,
         sellPlatform: "",
         paymentMethod: "PLATAFORMA",
-        sellDate: new Date().toISOString().split("T")[0],
+        sellDate: todayInMadrid(),
         accrualDate: "",
         sellPrice: "",
         returnEligible: false,
@@ -200,11 +216,9 @@ export function ItemSheet({
           return
         }
 
-        const { data: publicUrlData } = supabase.storage
-          .from('invoices')
-          .getPublicUrl(fileName)
-          
-        finalFacturaUrl = publicUrlData.publicUrl
+        // Se guarda solo la ruta dentro del bucket: el archivo se abre con un
+        // enlace temporal, así el bucket puede ser privado.
+        finalFacturaUrl = fileName
       }
 
       // 2. ENVIAR TODO AL BACKEND DE NESTJS
@@ -611,7 +625,7 @@ export function ItemSheet({
                     variant="outline"
                     size="sm"
                     className="min-h-20 px-5 text-xs"
-                    onClick={() => window.open(item.facturaUrl, "_blank")}
+                    onClick={() => openInvoiceInNewTab(item.facturaUrl)}
                   >
                     Ver actual
                   </Button>
