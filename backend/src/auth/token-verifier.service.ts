@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient } from '@supabase/supabase-js';
 
@@ -13,6 +13,34 @@ type CacheEntry = { claims: TokenClaims; expiresAt: number };
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX_ENTRIES = 500;
 
+/** Quita espacios y comillas que se cuelan al pegar valores en un panel. */
+function cleanEnvValue(value: string): string {
+  return value
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim();
+}
+
+/** Lee la cabecera y el emisor de un JWT sin verificarlo, solo para diagnóstico. */
+function describeToken(token: string): string {
+  try {
+    const [rawHeader, rawPayload] = token.split('.');
+    const header = JSON.parse(
+      Buffer.from(rawHeader, 'base64url').toString('utf8'),
+    ) as { alg?: string; kid?: string };
+    const payload = JSON.parse(
+      Buffer.from(rawPayload, 'base64url').toString('utf8'),
+    ) as { iss?: string; exp?: number };
+    const exp =
+      typeof payload.exp === 'number'
+        ? new Date(payload.exp * 1000).toISOString()
+        : '?';
+    return `alg=${header.alg ?? '?'} kid=${header.kid ?? '-'} iss=${payload.iss ?? '?'} exp=${exp}`;
+  } catch {
+    return 'no es un JWT legible';
+  }
+}
+
 /**
  * Verifica tokens de sesión de Supabase.
  *
@@ -26,21 +54,36 @@ const CACHE_MAX_ENTRIES = 500;
 export class TokenVerifierService {
   private readonly supabase: ReturnType<typeof createClient>;
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly logger = new Logger(TokenVerifierService.name);
 
   constructor(config: ConfigService) {
     // getOrThrow: si faltan las variables, el servidor no arranca.
     // Es preferible a arrancar sin poder verificar a nadie.
-    this.supabase = createClient(
-      config.getOrThrow<string>('SUPABASE_URL'),
+    const url = cleanEnvValue(config.getOrThrow<string>('SUPABASE_URL'))
+      .replace(/\/+$/, '')
+      .replace(/\/(rest|auth)\/v1$/, '');
+    const key = cleanEnvValue(
       config.getOrThrow<string>('SUPABASE_PUBLISHABLE_KEY'),
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-        },
-      },
     );
+
+    // Ninguno de los dos valores es secreto; se registran para poder
+    // comprobar en los logs contra qué proyecto se validan las sesiones.
+    this.logger.log(
+      `Validando sesiones contra ${url} (clave ${key.slice(0, 15)}…, ${key.length} caracteres; WebCrypto ${'subtle' in (globalThis.crypto ?? {}) ? 'sí' : 'no'})`,
+    );
+    if (key.startsWith('sb_secret_')) {
+      this.logger.error(
+        'SUPABASE_PUBLISHABLE_KEY contiene una clave secreta. Usa la "publishable".',
+      );
+    }
+
+    this.supabase = createClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
   }
 
   /** Devuelve los datos del token si es válido, o `null` si no lo es. */
@@ -54,7 +97,13 @@ export class TokenVerifierService {
     }
 
     const { data, error } = await this.supabase.auth.getClaims(token);
-    if (error || !data?.claims?.sub) return null;
+    if (error || !data?.claims?.sub) {
+      // Nunca se registra el token, solo por qué se ha rechazado.
+      this.logger.warn(
+        `Sesión rechazada: ${error ? `${error.name}: ${error.message}` : 'el token no identifica a un usuario'} (${describeToken(token)})`,
+      );
+      return null;
+    }
 
     const claims = data.claims as TokenClaims;
     const tokenExpiresAt =
