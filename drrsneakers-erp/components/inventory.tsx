@@ -347,6 +347,22 @@ export function Inventory() {
     }
   }
 
+  // Al recibir el reembolso, la devolución se cierra borrando el artículo.
+  const handleRefundReceived = async (item: any, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (userRole !== 'admin') return
+    const amount = fmt(item.purchasePrice)
+    if (!window.confirm(`¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`)) return
+    try {
+      const res = await apiFetch(`/products/${item.id}`, { method: 'DELETE' })
+      if (res.ok) fetchProducts()
+      else notifyFailure("cerrar la devolución", res)
+    } catch (err) {
+      console.error("Error al cerrar la devolución:", err)
+      notifyFailure("cerrar la devolución")
+    }
+  }
+
   const handleOpenSellModal = (item: any, e: React.MouseEvent) => {
     e.stopPropagation()
     if (userRole !== 'admin') return
@@ -659,7 +675,20 @@ export function Inventory() {
                           )}
                         </TableCell>
                         <TableCell onClick={(e) => e.stopPropagation()}>
-                          {!isSaleInProgress && item.status !== 'DEVOLUCION' ? (
+                          {item.status === 'DEVOLUCION' && userRole === 'admin' ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                onClick={(e) => handleRefundReceived(item, e)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-500 hover:bg-amber-500/20"
+                              >
+                                <CircleDollarSign className="size-3.5" />
+                                Pendiente
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="text-xs">
+                                Reembolso recibido: borra el artículo
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : !isSaleInProgress ? (
                             <span className="text-muted-foreground">—</span>
                           ) : userRole === 'admin' && item.status !== 'VENDIDO' ? (
                             <Tooltip>
@@ -676,9 +705,7 @@ export function Inventory() {
                                 {isCollected ? "Sí" : "No"}
                               </TooltipTrigger>
                               <TooltipContent side="top" className="text-xs">
-                                {item.status === 'DEVOLUCION'
-                                  ? (isCollected ? "Marcar reembolso como pendiente" : "Marcar reembolso recibido")
-                                  : (isCollected ? "Marcar como no cobrado" : "Marcar como cobrado")}
+                                {isCollected ? "Marcar como no cobrado" : "Marcar como cobrado"}
                               </TooltipContent>
                             </Tooltip>
                           ) : (
