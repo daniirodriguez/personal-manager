@@ -7,6 +7,7 @@ import { LoadError } from "@/components/load-error"
 import { apiFetch, describeApiError, describeFetchFailure, fetchProductList } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl } from "@/lib/invoices"
+import { purchaseInvoiceStatus } from "@/lib/fiscal"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -33,6 +34,7 @@ import {
   CircleDollarSign,
   Upload,
   FileText, 
+  FileWarning,
   X
 } from "lucide-react"
 import {
@@ -745,6 +747,21 @@ export function Inventory() {
                                 )}
                               </>
                             )}
+
+                            {(() => {
+                              const invoice = purchaseInvoiceStatus(item)
+                              if (invoice !== "missing" && invoice !== "no-regime") return null
+                              return (
+                                <Tooltip>
+                                  <TooltipTrigger className="inline-flex items-center justify-center size-7 rounded-md text-red-500 hover:bg-red-500/10">
+                                    <FileWarning className="size-3.5" />
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top" className="text-xs">
+                                    {invoice === "missing" ? "Falta la factura de compra" : "Falta el régimen de compra"}
+                                  </TooltipContent>
+                                </Tooltip>
+                              )
+                            })()}
 
                             {item.facturaUrl && (
                               <Tooltip><TooltipTrigger onClick={(e) => { e.stopPropagation(); openInvoicePreview(item.facturaUrl) }} className="inline-flex items-center justify-center size-7 rounded-md text-blue-600 hover:bg-blue-50"><FileText className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Ver factura</TooltipContent></Tooltip>

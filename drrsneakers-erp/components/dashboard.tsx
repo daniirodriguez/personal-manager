@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
-import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle } from "lucide-react"
+import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle, Download } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { LoadError } from "@/components/load-error"
@@ -21,6 +21,8 @@ import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
+import { BUSINESS_START_DATE, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
+import { downloadQuarterlyExport } from "@/lib/quarterly-export"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
@@ -30,8 +32,6 @@ function fmt(n: number) {
   return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
 }
 
-// Fecha de alta como autónomo: las operaciones anteriores no entran en la revisión fiscal.
-const BUSINESS_START_DATE = new Date(2026, 8, 28)
 
 const barChartConfig = {
   profit: { label: "Beneficio", color: "#22c55e" },
@@ -77,6 +77,19 @@ export function Dashboard() {
   const now = new Date()
   const [ivaYear, setIvaYear] = useState(String(now.getFullYear()))
   const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
+  const [exporting, setExporting] = useState(false)
+
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      await downloadQuarterlyExport(products, Number(ivaYear), Number(ivaQuarter))
+    } catch (err) {
+      console.error("Error al exportar:", err)
+      alert("No se ha podido generar el Excel. Inténtalo de nuevo.")
+    } finally {
+      setExporting(false)
+    }
+  }
   const platforms = Array.from(new Set(products.map(p => p.sellPlatform).filter(Boolean))).sort()
 
   const loadProducts = () => {
@@ -183,9 +196,16 @@ export function Dashboard() {
   // Estimación sencilla para control de caja. No sustituye la liquidación del gestor.
   // El periodo se controla con los selectores de trimestre y año compartidos con la tarjeta fiscal.
   const fiscalYear = Number(ivaYear)
-  const quarterStartMonth = (Number(ivaQuarter) - 1) * 3
-  const ivaStart = new Date(fiscalYear, quarterStartMonth, 1)
-  const ivaEnd = new Date(fiscalYear, quarterStartMonth + 3, 1)
+  const { start: ivaStart, end: ivaEnd } = quarterRange(fiscalYear, Number(ivaQuarter))
+
+  // Compras del trimestre que necesitan factura (todas menos REBU) y no la tienen.
+  const quarterPurchasesWithoutInvoice = products.filter((p) => {
+    if (!p.purchaseDate) return false
+    const date = new Date(p.purchaseDate)
+    if (date < ivaStart || date >= ivaEnd) return false
+    const status = purchaseInvoiceStatus(p)
+    return status === "missing" || status === "no-regime"
+  })
 
   const ivaQuarterSales = products.filter((p) => {
     if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !p.sellDate) return false
@@ -459,7 +479,7 @@ export function Dashboard() {
               <p className="text-sm text-muted-foreground mt-1">Una orientación de cuánto reservar para impuestos en el periodo seleccionado.</p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Select value={ivaQuarter} onValueChange={setIvaQuarter}>
               <SelectTrigger className="w-[130px] bg-background"><SelectValue placeholder="Trimestre" /></SelectTrigger>
               <SelectContent>
@@ -477,9 +497,24 @@ export function Dashboard() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" onClick={handleExport} disabled={exporting || products.length === 0}>
+              <Download className="size-4" />
+              {exporting ? "Generando…" : "Exportar para el gestor"}
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="px-6 pb-6">
+          {quarterPurchasesWithoutInvoice.length > 0 && (
+            <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+              <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+              <p>
+                {quarterPurchasesWithoutInvoice.length === 1
+                  ? "1 compra de este trimestre no tiene factura"
+                  : `${quarterPurchasesWithoutInvoice.length} compras de este trimestre no tienen factura`}
+                {" "}(o les falta el régimen de compra). Complétalas antes de enviar el Excel a tu gestor; en el inventario aparecen marcadas en rojo.
+              </p>
+            </div>
+          )}
           <div className="rounded-xl border border-border/60 bg-background/50 p-5">
             <p className="text-sm text-muted-foreground">Dinero estimado a pagar / reservar</p>
             <p className="text-3xl font-bold tracking-tight mt-2">{fmt(dineroEstimadoPagar)}</p>
