@@ -70,6 +70,7 @@ export function ItemSheet({
     outboundShippingCost: "",
     fiscalRegime: "",
     exportDestination: "",
+    refundReceived: false,
   })
 
   // Declaramos los estados de la factura SOLO UNA VEZ aquí
@@ -112,6 +113,7 @@ export function ItemSheet({
         purchaseVatRate: item.purchaseVatRate != null ? String(item.purchaseVatRate) : "",
         fiscalRegime: item.fiscalRegime || "",
         exportDestination: item.exportDestination || "",
+        refundReceived: item.status === "DEVOLUCION" && item.isCollected === true,
       })
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
@@ -143,6 +145,7 @@ export function ItemSheet({
         outboundShippingCost: "",
         fiscalRegime: "",
         exportDestination: "",
+        refundReceived: false,
       })
       setFacturaFile(null)
     }
@@ -271,6 +274,8 @@ export function ItemSheet({
             ? formData.exportDestination || null
             : null,
       }
+
+      if (formData.status === "DEVOLUCION") bodyData.isCollected = formData.refundReceived
 
       if (showSellFields) {
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
@@ -446,13 +451,41 @@ export function ItemSheet({
                 )}
               </div>
             )}
-            {isReturnInProgress && (
+            {isReturnInProgress && !formData.refundReceived && (
               <div className="mt-4 rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
                 <h3 className="text-lg font-bold text-red-700 dark:text-red-400">Importe a devolver</h3>
                 <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-tight text-red-700 sm:text-5xl dark:text-red-400">
                   {new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(expectedRefund)}
                 </p>
                 <p className="mt-3 text-sm text-red-700 dark:text-red-300">Precio de compra pendiente de recuperar.</p>
+                {!isGuest && (
+                  <Button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, refundReceived: true })}
+                    className="mt-5 bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    Reembolso recibido
+                  </Button>
+                )}
+              </div>
+            )}
+            {isReturnInProgress && formData.refundReceived && (
+              <div className="mt-4 rounded-2xl border-2 border-emerald-500/60 bg-emerald-500/15 px-5 py-8 text-center sm:px-8 sm:py-10">
+                <h3 className="text-lg font-bold text-emerald-700 dark:text-emerald-400">Reembolso recibido</h3>
+                <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-tight text-emerald-700 sm:text-5xl dark:text-emerald-400">
+                  {new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(expectedRefund)}
+                </p>
+                <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300">Devolución cerrada. Guarda los cambios para confirmarlo.</p>
+                {!isGuest && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setFormData({ ...formData, refundReceived: false })}
+                    className="mt-5"
+                  >
+                    Marcar como pendiente
+                  </Button>
+                )}
               </div>
             )}
           </div>

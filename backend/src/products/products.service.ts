@@ -132,6 +132,13 @@ export class ProductsService {
     const becomingSold =
       productData.status === 'VENDIDO';
 
+    // Al pasar a devolución, el reembolso empieza pendiente aunque el producto
+    // viniera de una venta cobrada. «Reembolso recibido» lo marca después.
+    const startingReturn =
+      productData.status === 'DEVOLUCION' &&
+      current.status !== 'DEVOLUCION' &&
+      productData.isCollected === undefined;
+
     const receivedDateChanged =
       receivedDate !== undefined;
 
@@ -191,6 +198,7 @@ export class ProductsService {
           ? effectiveWindowDays
           : null,
         returnDeadline,
+        ...(startingReturn ? { isCollected: false } : {}),
         ...(becomingSold
           ? {
               isCollected: true,

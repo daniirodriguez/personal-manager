@@ -6,36 +6,69 @@ import { CreateProductDto } from './dto/create-product.dto';
 
 describe('ProductsService purchase taxation', () => {
   const product = {
-    id: 'product-1', returnEligible: false, receivedDate: null, returnWindowDays: null,
-    purchaseFiscalRegime: PurchaseFiscalRegime.CUSTOM_VAT, purchaseVatRate: 10,
+    id: 'product-1',
+    returnEligible: false,
+    receivedDate: null,
+    returnWindowDays: null,
+    purchaseFiscalRegime: PurchaseFiscalRegime.CUSTOM_VAT,
+    purchaseVatRate: 10,
   };
   const input: CreateProductDto = {
-    name: 'Product', sku: 'SKU', size: '42', location: 'CASA', purchasePrice: 121,
+    name: 'Product',
+    sku: 'SKU',
+    size: '42',
+    location: 'CASA',
+    purchasePrice: 121,
   };
   let service: ProductsService;
-  let prisma: { product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock } };
+  let prisma: {
+    product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+  };
 
   beforeEach(() => {
-    prisma = { product: {
-      create: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
-      update: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
-      findUnique: jest.fn().mockResolvedValue(product),
-    } };
+    prisma = {
+      product: {
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        findUnique: jest.fn().mockResolvedValue(product),
+      },
+    };
     service = new ProductsService(prisma as unknown as PrismaService);
   });
 
-  it.each(Object.values(PurchaseFiscalRegime))('persists %s without changing the amount paid', async (regime) => {
-    const result = await service.create({ ...input, purchaseFiscalRegime: regime,
-      purchaseVatRate: regime === 'CUSTOM_VAT' ? 7.5 : null });
-    expect(result).toMatchObject({ purchasePrice: 121, purchaseFiscalRegime: regime,
-      purchaseVatRate: regime === 'CUSTOM_VAT' ? 7.5 : null });
-  });
+  it.each(Object.values(PurchaseFiscalRegime))(
+    'persists %s without changing the amount paid',
+    async (regime) => {
+      const result = await service.create({
+        ...input,
+        purchaseFiscalRegime: regime,
+        purchaseVatRate: regime === 'CUSTOM_VAT' ? 7.5 : null,
+      });
+      expect(result).toMatchObject({
+        purchasePrice: 121,
+        purchaseFiscalRegime: regime,
+        purchaseVatRate: regime === 'CUSTOM_VAT' ? 7.5 : null,
+      });
+    },
+  );
 
-  it.each([undefined, null, -1, 101, NaN, Infinity])('rejects invalid custom rate %s', async (rate) => {
-    await expect(service.create({ ...input, purchaseFiscalRegime: 'CUSTOM_VAT', purchaseVatRate: rate }))
-      .rejects.toThrow(BadRequestException);
-    expect(prisma.product.create).not.toHaveBeenCalled();
-  });
+  it.each([undefined, null, -1, 101, NaN, Infinity])(
+    'rejects invalid custom rate %s',
+    async (rate) => {
+      await expect(
+        service.create({
+          ...input,
+          purchaseFiscalRegime: 'CUSTOM_VAT',
+          purchaseVatRate: rate,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.product.create).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps legacy products without an assigned purchase regime', async () => {
     const result = await service.create(input);
@@ -52,21 +85,36 @@ describe('ProductsService purchase taxation', () => {
 
   it('updates only the custom rate, keeping the stored regime', async () => {
     const result = await service.update(product.id, { purchaseVatRate: 5 });
-    expect(result).toMatchObject({ purchaseFiscalRegime: 'CUSTOM_VAT', purchaseVatRate: 5 });
+    expect(result).toMatchObject({
+      purchaseFiscalRegime: 'CUSTOM_VAT',
+      purchaseVatRate: 5,
+    });
   });
 
   it('clears an obsolete custom rate when changing regime', async () => {
-    const result = await service.update(product.id, { purchaseFiscalRegime: 'VAT_0' });
-    expect(result).toMatchObject({ purchaseFiscalRegime: 'VAT_0', purchaseVatRate: null });
+    const result = await service.update(product.id, {
+      purchaseFiscalRegime: 'VAT_0',
+    });
+    expect(result).toMatchObject({
+      purchaseFiscalRegime: 'VAT_0',
+      purchaseVatRate: null,
+    });
   });
 
   it('clears the purchase regime and rate explicitly', async () => {
-    const result = await service.update(product.id, { purchaseFiscalRegime: null });
-    expect(result).toMatchObject({ purchaseFiscalRegime: null, purchaseVatRate: null });
+    const result = await service.update(product.id, {
+      purchaseFiscalRegime: null,
+    });
+    expect(result).toMatchObject({
+      purchaseFiscalRegime: null,
+      purchaseVatRate: null,
+    });
   });
 
   it('rejects clearing the rate while keeping a custom regime', async () => {
-    await expect(service.update(product.id, { purchaseVatRate: null })).rejects.toThrow(BadRequestException);
+    await expect(
+      service.update(product.id, { purchaseVatRate: null }),
+    ).rejects.toThrow(BadRequestException);
     expect(prisma.product.update).not.toHaveBeenCalled();
   });
 });
@@ -74,32 +122,59 @@ describe('ProductsService purchase taxation', () => {
 describe('ProductsService reservation release date', () => {
   const originalDate = new Date('2027-01-20T00:00:00Z');
   let service: ProductsService;
-  let prisma: { product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock } };
+  let prisma: {
+    product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+  };
   beforeEach(() => {
-    prisma = { product: {
-      create: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
-      update: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
-      findUnique: jest.fn().mockResolvedValue({ id: 'reserved', status: 'RESERVA',
-        returnEligible: false, reservationReleaseDate: originalDate }),
-    } };
+    prisma = {
+      product: {
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            id: 'reserved',
+            status: 'RESERVA',
+            returnEligible: false,
+            reservationReleaseDate: originalDate,
+          }),
+      },
+    };
     service = new ProductsService(prisma as unknown as PrismaService);
   });
 
   it('persists a new reservation date as a calendar date', async () => {
-    const result = await service.create({ name: 'Product', sku: 'SKU', size: 'OS', location: 'CASA',
-      purchasePrice: 100, status: 'RESERVA', reservationReleaseDate: '2027-01-20' });
+    const result = await service.create({
+      name: 'Product',
+      sku: 'SKU',
+      size: 'OS',
+      location: 'CASA',
+      purchasePrice: 100,
+      status: 'RESERVA',
+      reservationReleaseDate: '2027-01-20',
+    });
     expect(result.reservationReleaseDate).toEqual(originalDate);
     expect(result.reservationReminder20SentAt).toBeNull();
   });
 
   it('resets the reminder when the release date changes', async () => {
-    const result = await service.update('reserved', { reservationReleaseDate: '2027-02-01' });
-    expect(result.reservationReleaseDate).toEqual(new Date('2027-02-01T00:00:00Z'));
+    const result = await service.update('reserved', {
+      reservationReleaseDate: '2027-02-01',
+    });
+    expect(result.reservationReleaseDate).toEqual(
+      new Date('2027-02-01T00:00:00Z'),
+    );
     expect(result.reservationReminder20SentAt).toBeNull();
   });
 
   it('does not reset the reminder when saving the same date', async () => {
-    const result = await service.update('reserved', { reservationReleaseDate: '2027-01-20T00:00:00Z' });
+    const result = await service.update('reserved', {
+      reservationReleaseDate: '2027-01-20T00:00:00Z',
+    });
     expect(result).not.toHaveProperty('reservationReminder20SentAt');
   });
 
@@ -110,8 +185,65 @@ describe('ProductsService reservation release date', () => {
   });
 
   it('allows clearing the release date and reminder', async () => {
-    const result = await service.update('reserved', { reservationReleaseDate: null });
+    const result = await service.update('reserved', {
+      reservationReleaseDate: null,
+    });
     expect(result.reservationReleaseDate).toBeNull();
     expect(result.reservationReminder20SentAt).toBeNull();
+  });
+});
+
+describe('ProductsService reembolso de devoluciones', () => {
+  const product = {
+    id: 'p-1',
+    returnEligible: false,
+    receivedDate: null,
+    returnWindowDays: null,
+  };
+  let service: ProductsService;
+  let prisma: { product: { update: jest.Mock; findUnique: jest.Mock } };
+
+  const setup = (current: Record<string, unknown>) => {
+    prisma = {
+      product: {
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        findUnique: jest.fn().mockResolvedValue({ ...product, ...current }),
+      },
+    };
+    service = new ProductsService(prisma as unknown as PrismaService);
+  };
+
+  it('deja el reembolso pendiente al pasar a devolución', async () => {
+    setup({ status: 'VENDIDO', isCollected: true });
+    const result = await service.update(product.id, { status: 'DEVOLUCION' });
+    expect(result).toMatchObject({ status: 'DEVOLUCION', isCollected: false });
+  });
+
+  it('respeta el reembolso indicado al pasar a devolución', async () => {
+    setup({ status: 'DISPONIBLE', isCollected: false });
+    const result = await service.update(product.id, {
+      status: 'DEVOLUCION',
+      isCollected: true,
+    });
+    expect(result).toMatchObject({ status: 'DEVOLUCION', isCollected: true });
+  });
+
+  it('permite marcar el reembolso recibido en una devolución abierta', async () => {
+    setup({ status: 'DEVOLUCION', isCollected: false });
+    const result = await service.update(product.id, { isCollected: true });
+    expect(result).toMatchObject({ isCollected: true });
+  });
+
+  it('no toca el reembolso si la devolución ya estaba abierta', async () => {
+    setup({ status: 'DEVOLUCION', isCollected: true });
+    await service.update(product.id, {
+      name: 'Otro nombre',
+      status: 'DEVOLUCION',
+    });
+    expect(prisma.product.update.mock.calls[0][0].data).not.toHaveProperty(
+      'isCollected',
+    );
   });
 });

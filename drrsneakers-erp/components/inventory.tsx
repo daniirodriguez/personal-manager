@@ -659,7 +659,7 @@ export function Inventory() {
                           )}
                         </TableCell>
                         <TableCell onClick={(e) => e.stopPropagation()}>
-                          {!isSaleInProgress ? (
+                          {!isSaleInProgress && item.status !== 'DEVOLUCION' ? (
                             <span className="text-muted-foreground">—</span>
                           ) : userRole === 'admin' && item.status !== 'VENDIDO' ? (
                             <Tooltip>
@@ -676,7 +676,9 @@ export function Inventory() {
                                 {isCollected ? "Sí" : "No"}
                               </TooltipTrigger>
                               <TooltipContent side="top" className="text-xs">
-                                {isCollected ? "Marcar como no cobrado" : "Marcar como cobrado"}
+                                {item.status === 'DEVOLUCION'
+                                  ? (isCollected ? "Marcar reembolso como pendiente" : "Marcar reembolso recibido")
+                                  : (isCollected ? "Marcar como no cobrado" : "Marcar como cobrado")}
                               </TooltipContent>
                             </Tooltip>
                           ) : (
