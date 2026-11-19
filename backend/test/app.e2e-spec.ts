@@ -61,7 +61,16 @@ describe('API (e2e, sin servicios externos)', () => {
   };
 
   const TOKENS: Record<string, object> = {
-    'token-admin': { sub: 'u-admin', app_metadata: { role: 'admin' } },
+    'token-admin': {
+      sub: 'u-admin',
+      aal: 'aal2',
+      app_metadata: { role: 'admin' },
+    },
+    'token-admin-sin-2fa': {
+      sub: 'u-admin',
+      aal: 'aal1',
+      app_metadata: { role: 'admin' },
+    },
     'token-guest': { sub: 'u-guest', app_metadata: { role: 'guest' } },
     'token-sin-rol': { sub: 'u-nuevo', app_metadata: {} },
   };
@@ -163,6 +172,14 @@ describe('API (e2e, sin servicios externos)', () => {
       expect(prisma.product.update).not.toHaveBeenCalled();
       expect(prisma.product.delete).not.toHaveBeenCalled();
     });
+  });
+
+  it('administrador sin verificación en dos pasos → 403', async () => {
+    await request(app.getHttpServer())
+      .get('/products')
+      .set(as('token-admin-sin-2fa'))
+      .expect(403);
+    expect(prisma.product.findMany).not.toHaveBeenCalled();
   });
 
   describe('administrador', () => {

@@ -5,6 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 export type TokenClaims = {
   sub: string;
   exp?: number;
+  /** Nivel de autenticación: 'aal1' (contraseña) o 'aal2' (con segundo paso). */
+  aal?: string;
   app_metadata?: { role?: unknown };
 };
 

@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect } from "react"
 import type { Session } from "@supabase/supabase-js"
 import { supabase } from "@/lib/supabase"
+import { getMfaStatus, MfaChallenge, MfaEnroll, type MfaStatus } from "@/components/mfa"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Lock, Mail, LogOut } from "lucide-react"
@@ -16,6 +17,10 @@ function roleFromSession(session: Session | null): string | null {
   const role: unknown = session?.user?.app_metadata?.role
   return typeof role === 'string' && ROLES_WITH_ACCESS.includes(role) ? role : null
 }
+
+// Roles que deben tener activada la verificación en dos pasos.
+// El backend aplica la misma regla (MFA_REQUIRED_ROLES).
+const ROLES_REQUIRING_MFA = ['admin']
 
 const UserRoleContext = createContext<string>('guest')
 
@@ -31,6 +36,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const [emailInput, setEmailInput] = useState("")
   const [passwordInput, setPasswordInput] = useState("")
   const [loginError, setLoginError] = useState("")
+  // El estado del segundo paso se guarda junto al token de la sesión a la que
+  // corresponde: así nunca se aplica el de una sesión anterior.
+  const [mfa, setMfa] = useState<{ token: string; status?: MfaStatus; error?: string } | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -46,6 +54,26 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     return () => subscription.unsubscribe()
   }, [])
+
+  // Cada vez que cambia la sesión, mira en qué punto está el segundo paso.
+  const sessionToken = session?.access_token ?? null
+  const checkMfa = (token: string) =>
+    getMfaStatus()
+      .then((status) => setMfa({ token, status }))
+      .catch((err) =>
+        setMfa({ token, error: err instanceof Error ? err.message : "No se ha podido comprobar la verificación en dos pasos." }),
+      )
+
+  useEffect(() => {
+    if (sessionToken) checkMfa(sessionToken)
+  }, [sessionToken])
+
+  const currentMfa = mfa && mfa.token === sessionToken ? mfa : null
+  const mfaStatus = currentMfa?.status ?? null
+  const mfaError = currentMfa?.error ?? ""
+  const refreshMfa = () => {
+    if (sessionToken) checkMfa(sessionToken)
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -111,6 +139,29 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     )
+  }
+
+  if (mfaError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center text-sm text-muted-foreground">
+        <p>{mfaError}</p>
+        <Button variant="outline" onClick={() => supabase.auth.signOut()}>Cerrar sesión</Button>
+      </div>
+    )
+  }
+
+  if (!mfaStatus) {
+    return <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">Cargando drrsneakers...</div>
+  }
+
+  // Si la cuenta tiene el segundo paso activado, siempre se pide el código.
+  if (mfaStatus === "challenge") {
+    return <MfaChallenge onVerified={refreshMfa} />
+  }
+
+  // Si no lo tiene y su rol lo exige, hay que activarlo antes de entrar.
+  if (mfaStatus === "not-enrolled" && ROLES_REQUIRING_MFA.includes(userRole)) {
+    return <MfaEnroll onVerified={refreshMfa} />
   }
 
   // Si está logueado y tiene rol, carga la aplicación normal y añade un botón flotante abajo a la derecha para cerrar sesión

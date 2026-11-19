@@ -27,19 +27,27 @@ function contextFor(request: FakeRequest): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-function setup(options: { isPublic?: boolean; claims?: TokenClaims | null }) {
+function setup(options: {
+  isPublic?: boolean;
+  claims?: TokenClaims | null;
+  mfaRoles?: string;
+}) {
   const reflector = {
     getAllAndOverride: jest.fn().mockReturnValue(options.isPublic ?? false),
   } as unknown as Reflector;
   const verify = jest.fn().mockResolvedValue(options.claims ?? null);
-  const guard = new SupabaseAuthGuard(reflector, {
-    verify,
-  } as unknown as TokenVerifierService);
+  const config = { get: () => options.mfaRoles };
+  const guard = new SupabaseAuthGuard(
+    reflector,
+    { verify } as unknown as TokenVerifierService,
+    config as never,
+  );
   return { guard, verify };
 }
 
-const withRole = (role: unknown): TokenClaims => ({
+const withRole = (role: unknown, aal = 'aal2'): TokenClaims => ({
   sub: 'user-1',
+  aal,
   app_metadata: { role },
 });
 
@@ -148,4 +156,53 @@ describe('SupabaseAuthGuard', () => {
       expect(request.user).toEqual({ id: 'user-1', role: 'admin' });
     },
   );
+
+  describe('verificación en dos pasos', () => {
+    const req = (method = 'GET') =>
+      contextFor({ method, headers: { authorization: 'Bearer t' } });
+
+    it('por defecto exige aal2 al administrador', async () => {
+      const { guard } = setup({ claims: withRole('admin', 'aal1') });
+      await expect(guard.canActivate(req())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('rechaza al administrador si el token no indica el nivel', async () => {
+      const { guard } = setup({
+        claims: { sub: 'user-1', app_metadata: { role: 'admin' } },
+      });
+      await expect(guard.canActivate(req())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('deja pasar al administrador con aal2', async () => {
+      const { guard } = setup({ claims: withRole('admin', 'aal2') });
+      await expect(guard.canActivate(req('DELETE'))).resolves.toBe(true);
+    });
+
+    it('por defecto no lo exige al invitado', async () => {
+      const { guard } = setup({ claims: withRole('guest', 'aal1') });
+      await expect(guard.canActivate(req())).resolves.toBe(true);
+    });
+
+    it('MFA_REQUIRED_ROLES=none lo desactiva', async () => {
+      const { guard } = setup({
+        claims: withRole('admin', 'aal1'),
+        mfaRoles: 'none',
+      });
+      await expect(guard.canActivate(req())).resolves.toBe(true);
+    });
+
+    it('MFA_REQUIRED_ROLES=admin,guest lo exige a ambos', async () => {
+      const { guard } = setup({
+        claims: withRole('guest', 'aal1'),
+        mfaRoles: 'admin, guest',
+      });
+      await expect(guard.canActivate(req())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+  });
 });
