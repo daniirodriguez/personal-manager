@@ -1,70 +1,67 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
-import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
-import * as nodemailer from 'nodemailer';
+import { MailService } from '../mail/mail.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Compare calendar dates in Madrid, independently of the server timezone and DST.
 export function madridCalendarDate(now: Date): Date {
   const parts = new Intl.DateTimeFormat('en', {
-    timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   }).formatToParts(now);
-  const value = (name: string) => Number(parts.find(p => p.type === name)?.value);
+  const value = (name: string) =>
+    Number(parts.find((p) => p.type === name)?.value);
   return new Date(Date.UTC(value('year'), value('month') - 1, value('day')));
 }
 
 @Injectable()
 export class ReservationRemindersService {
   private readonly logger = new Logger(ReservationRemindersService.name);
-  private readonly transporter: nodemailer.Transporter;
 
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {
-    this.transporter = nodemailer.createTransport({
-      host: this.config.get<string>('SMTP_HOST'),
-      port: Number(this.config.get<string>('SMTP_PORT') ?? 465),
-      secure: this.config.get<string>('SMTP_SECURE') === 'true',
-      auth: {
-        user: this.config.get<string>('SMTP_USER'),
-        pass: this.config.get<string>('SMTP_PASSWORD')?.replace(/\s+/g, ''),
-      },
-    });
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
 
-  @Cron('0 0 9 * * *', { timeZone: 'Europe/Madrid' })
-  async checkReservationReleases() {
+  /** Lo lanza la revisión diaria (POST /jobs/daily). Devuelve los avisos enviados. */
+  async checkReservationReleases(): Promise<number> {
     const today = madridCalendarDate(new Date());
     const products = await this.prisma.product.findMany({
       where: {
         status: 'RESERVA',
-        reservationReleaseDate: { gte: today, lte: new Date(today.getTime() + 20 * DAY_MS) },
+        reservationReleaseDate: {
+          gte: today,
+          lte: new Date(today.getTime() + 20 * DAY_MS),
+        },
         reservationReminder20SentAt: null,
       },
     });
-    if (!products.length) return;
-    const recipient = this.config.get<string>('MAIL_TO');
-    const sender = this.config.get<string>('MAIL_FROM');
-    if (!recipient || !sender) {
-      this.logger.error('Faltan MAIL_TO o MAIL_FROM para los avisos de reservas.');
-      return;
-    }
+    let sent = 0;
 
     for (const product of products) {
       if (!product.reservationReleaseDate) continue;
       const releaseDate = product.reservationReleaseDate;
-      const daysRemaining = Math.round((releaseDate.getTime() - today.getTime()) / DAY_MS);
+      const daysRemaining = Math.round(
+        (releaseDate.getTime() - today.getTime()) / DAY_MS,
+      );
       const claimedAt = new Date();
       try {
         // Claim atomically so concurrent executions do not send the same reminder.
         const claim = await this.prisma.product.updateMany({
-          where: { id: product.id, status: 'RESERVA', reservationReleaseDate: releaseDate, reservationReminder20SentAt: null },
+          where: {
+            id: product.id,
+            status: 'RESERVA',
+            reservationReleaseDate: releaseDate,
+            reservationReminder20SentAt: null,
+          },
           data: { reservationReminder20SentAt: claimedAt },
         });
         if (claim.count !== 1) continue;
         try {
-          await this.transporter.sendMail({
-            from: sender, to: recipient,
+          await this.mail.send({
             subject: `Reserva próxima: ${product.name} — ${daysRemaining} días`,
             text: [
               `Producto: ${product.name}`,
@@ -85,10 +82,16 @@ export class ReservationRemindersService {
           });
           throw error;
         }
+        sent++;
         this.logger.log(`Aviso de reserva enviado para ${product.id}`);
-      } catch {
-        this.logger.error(`No se pudo enviar el aviso de reserva para ${product.id}; se reintentará en la siguiente revisión.`);
+      } catch (error) {
+        this.logger.error(
+          `No se pudo enviar el aviso de reserva para ${product.id}; se reintentará en la siguiente revisión: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
       }
     }
+    return sent;
   }
 }

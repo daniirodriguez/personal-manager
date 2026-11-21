@@ -1,10 +1,10 @@
-// @nestjs/config y @nestjs/schedule se publican solo como módulos ES y Jest
-// no los carga. Se sustituyen por dobles mínimos: así, además, la prueba no
-// lee el archivo .env ni programa tareas.
+// @nestjs/config se publica solo como módulo ES y Jest no lo carga. Se
+// sustituye por un doble mínimo: así, además, la prueba no lee el archivo .env.
 jest.mock('@nestjs/config', () => {
+  const values: Record<string, string> = { JOBS_SECRET: 'clave-de-prueba' };
   class ConfigService {
-    get(): undefined {
-      return undefined;
+    get(key: string): string | undefined {
+      return values[key];
     }
     getOrThrow(key: string): never {
       throw new Error(`Variable no disponible en las pruebas: ${key}`);
@@ -22,21 +22,13 @@ jest.mock('@nestjs/config', () => {
   }
   return { ConfigModule, ConfigService };
 });
-jest.mock('@nestjs/schedule', () => {
-  class ScheduleModule {
-    static forRoot() {
-      return { module: ScheduleModule };
-    }
-  }
-  return { ScheduleModule, Cron: () => () => undefined };
-});
-
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { TokenVerifierService } from './../src/auth/token-verifier.service';
+import { MailService } from './../src/mail/mail.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { ReservationRemindersService } from './../src/products/reservation-reminders.service';
 import { ReturnRemindersService } from './../src/products/return-reminders.service';
@@ -80,6 +72,15 @@ describe('API (e2e, sin servicios externos)', () => {
 
   const as = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+  const mail = {
+    missingSettings: jest.fn(() => [] as string[]),
+    send: jest.fn().mockResolvedValue(undefined),
+  };
+  const reservations = {
+    checkReservationReleases: jest.fn().mockResolvedValue(2),
+  };
+  const returns = { checkReturnDeadlines: jest.fn().mockResolvedValue(1) };
+
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
@@ -89,9 +90,11 @@ describe('API (e2e, sin servicios externos)', () => {
       .overrideProvider(TokenVerifierService)
       .useValue(tokenVerifier)
       .overrideProvider(ReturnRemindersService)
-      .useValue({})
+      .useValue(returns)
       .overrideProvider(ReservationRemindersService)
-      .useValue({})
+      .useValue(reservations)
+      .overrideProvider(MailService)
+      .useValue(mail)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -104,6 +107,53 @@ describe('API (e2e, sin servicios externos)', () => {
 
   beforeEach(() => {
     Object.values(prisma.product).forEach((mock) => mock.mockClear());
+    jest.clearAllMocks();
+  });
+
+  describe('tareas diarias (/jobs)', () => {
+    it.each([undefined, 'otra-clave'])(
+      'sin la clave correcta (%s) → 401 y no revisa nada',
+      async (secret) => {
+        const req = request(app.getHttpServer()).post('/jobs/daily');
+        if (secret) req.set('x-jobs-secret', secret);
+        await req.expect(401);
+        expect(reservations.checkReservationReleases).not.toHaveBeenCalled();
+        expect(returns.checkReturnDeadlines).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un token de sesión no sirve como clave de tareas', async () => {
+      await request(app.getHttpServer())
+        .post('/jobs/daily')
+        .set(as('token-admin'))
+        .expect(401);
+    });
+
+    it('con la clave → 200 y lanza las dos revisiones', async () => {
+      await request(app.getHttpServer())
+        .post('/jobs/daily')
+        .set('x-jobs-secret', 'clave-de-prueba')
+        .expect(200)
+        .expect({ reservations: 2, returns: 1 });
+    });
+
+    it('si falta configurar el correo → 503 y no reserva avisos', async () => {
+      mail.missingSettings.mockReturnValueOnce(['RESEND_API_KEY']);
+      await request(app.getHttpServer())
+        .post('/jobs/daily')
+        .set('x-jobs-secret', 'clave-de-prueba')
+        .expect(503);
+      expect(reservations.checkReservationReleases).not.toHaveBeenCalled();
+    });
+
+    it('el correo de prueba exige la clave', async () => {
+      await request(app.getHttpServer()).post('/jobs/test-email').expect(401);
+      await request(app.getHttpServer())
+        .post('/jobs/test-email')
+        .set('x-jobs-secret', 'clave-de-prueba')
+        .expect(200);
+      expect(mail.send).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('GET / es pública (comprobación de salud)', () => {

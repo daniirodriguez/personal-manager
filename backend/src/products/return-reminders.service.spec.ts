@@ -1,12 +1,8 @@
-jest.mock('@nestjs/schedule', () => ({
-  Cron: () => () => undefined,
-}));
-
 jest.mock('@nestjs/config', () => ({
   ConfigService: class ConfigService {},
 }));
 
-import { ConfigService } from '@nestjs/config';
+import { MailService } from '../mail/mail.service';
 import { ReturnRemindersService } from './return-reminders.service';
 
 describe('ReturnRemindersService', () => {
@@ -18,7 +14,6 @@ describe('ReturnRemindersService', () => {
     };
   };
   let transporter: { sendMail: jest.Mock };
-  let config: { get: jest.Mock };
 
   const fixedDate = new Date(2026, 9, 24, 12, 0, 0);
 
@@ -50,30 +45,12 @@ describe('ReturnRemindersService', () => {
       },
     };
 
-    config = {
-      get: jest.fn((key: string) => {
-        const values: Record<string, string> = {
-          SMTP_HOST: 'localhost',
-          SMTP_PORT: '465',
-          SMTP_SECURE: 'true',
-          SMTP_USER: 'test@example.com',
-          SMTP_PASSWORD: 'fake-password',
-          MAIL_FROM: 'test@example.com',
-          MAIL_TO: 'test-recipient@example.com',
-        };
-        return values[key];
-      }),
-    };
-
     transporter = { sendMail: jest.fn().mockResolvedValue({}) };
 
     service = new ReturnRemindersService(
       prisma as any,
-      config as unknown as ConfigService,
+      { send: transporter.sendMail } as unknown as MailService,
     );
-
-    // Sustituimos el transportador real por uno simulado.
-    (service as any).transporter = transporter;
   });
 
   afterEach(() => {
@@ -89,7 +66,6 @@ describe('ReturnRemindersService', () => {
     expect(transporter.sendMail).toHaveBeenCalledTimes(1);
     expect(transporter.sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: 'test-recipient@example.com',
         subject: 'Devolución próxima: Producto ficticio de prueba',
       }),
     );
@@ -189,25 +165,15 @@ describe('ReturnRemindersService', () => {
       createProduct(7, { id: 'bien', sku: 'B' }),
     ]);
     transporter.sendMail
-      .mockRejectedValueOnce(new Error('Error SMTP simulado'))
+      .mockRejectedValueOnce(new Error('Error de Resend simulado'))
       .mockResolvedValueOnce({});
 
-    await expect(service.checkReturnDeadlines()).resolves.toBeUndefined();
+    await expect(service.checkReturnDeadlines()).resolves.toBe(1);
 
     expect(transporter.sendMail).toHaveBeenCalledTimes(2);
     expect(prisma.product.updateMany).toHaveBeenCalledWith({
       where: { id: 'falla' },
       data: { returnReminder7SentAt: null, returnReminder3SentAt: null },
     });
-  });
-
-  it('no envía ni registra nada si falta la configuración del correo', async () => {
-    prisma.product.findMany.mockResolvedValue([createProduct(7)]);
-    config.get.mockImplementation(() => undefined);
-
-    await expect(service.checkReturnDeadlines()).resolves.toBeUndefined();
-
-    expect(transporter.sendMail).not.toHaveBeenCalled();
-    expect(prisma.product.updateMany).not.toHaveBeenCalled();
   });
 });

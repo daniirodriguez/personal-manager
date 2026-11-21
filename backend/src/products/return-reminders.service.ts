@@ -1,10 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
-import { ConfigService } from '@nestjs/config';
 import type { Product } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
 import { madridCalendarDate } from './reservation-reminders.service';
-import * as nodemailer from 'nodemailer';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,22 +14,11 @@ type ReminderField = 'returnReminder7SentAt' | 'returnReminder3SentAt';
 @Injectable()
 export class ReturnRemindersService {
   private readonly logger = new Logger(ReturnRemindersService.name);
-  private readonly transporter: nodemailer.Transporter;
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly config: ConfigService,
-  ) {
-    this.transporter = nodemailer.createTransport({
-      host: this.config.get<string>('SMTP_HOST'),
-      port: Number(this.config.get<string>('SMTP_PORT') ?? 465),
-      secure: this.config.get<string>('SMTP_SECURE') === 'true',
-      auth: {
-        user: this.config.get<string>('SMTP_USER'),
-        pass: this.config.get<string>('SMTP_PASSWORD')?.replace(/\s+/g, ''),
-      },
-    });
-  }
+    private readonly mail: MailService,
+  ) {}
 
   /**
    * Avisa cuando faltan 7 días o menos, y de nuevo con 3 días o menos.
@@ -39,9 +26,10 @@ export class ReturnRemindersService {
    * Se usa «o menos» en lugar de «exactamente», para que un día en que el
    * servidor no ejecute la tarea (reinicio, servidor dormido) no haga perder
    * el aviso: se envía en la siguiente ejecución.
+   *
+   * Lo lanza la revisión diaria (POST /jobs/daily). Devuelve los avisos enviados.
    */
-  @Cron('0 0 9 * * *', { timeZone: 'Europe/Madrid' })
-  async checkReturnDeadlines() {
+  async checkReturnDeadlines(): Promise<number> {
     this.logger.log('Revisando plazos de devolución...');
 
     const today = madridCalendarDate(new Date());
@@ -54,15 +42,7 @@ export class ReturnRemindersService {
       },
     });
 
-    const recipient = this.config.get<string>('MAIL_TO');
-    const sender = this.config.get<string>('MAIL_FROM');
-    if (!recipient || !sender) {
-      if (products.length) {
-        this.logger.error('Faltan MAIL_TO o MAIL_FROM en la configuración.');
-      }
-      return;
-    }
-
+    let sent = 0;
     for (const product of products) {
       if (!product.returnDeadline) continue;
 
@@ -77,10 +57,11 @@ export class ReturnRemindersService {
 
       // Un fallo con un producto no impide avisar del resto.
       try {
-        await this.sendReminder(product, field, daysRemaining, deadlineDay, {
-          sender,
-          recipient,
-        });
+        if (
+          await this.sendReminder(product, field, daysRemaining, deadlineDay)
+        ) {
+          sent++;
+        }
       } catch (error) {
         this.logger.error(
           `No se pudo enviar el aviso de devolución de ${product.sku}: ${
@@ -89,6 +70,7 @@ export class ReturnRemindersService {
         );
       }
     }
+    return sent;
   }
 
   private reminderToSend(
@@ -109,8 +91,7 @@ export class ReturnRemindersService {
     field: ReminderField,
     daysRemaining: number,
     deadlineDay: Date,
-    mail: { sender: string; recipient: string },
-  ) {
+  ): Promise<boolean> {
     const sentAt = new Date();
     // Si toca el aviso de 3 días sin haberse enviado el de 7, se marcan los
     // dos: no tiene sentido mandar después un aviso de «7 días».
@@ -128,12 +109,10 @@ export class ReturnRemindersService {
       where: { id: product.id, [field]: null },
       data,
     });
-    if (claim.count !== 1) return;
+    if (claim.count !== 1) return false;
 
     try {
-      await this.transporter.sendMail({
-        from: mail.sender,
-        to: mail.recipient,
+      await this.mail.send({
         subject: `Devolución próxima: ${product.name}`,
         text: [
           `Producto: ${product.name}`,
@@ -159,30 +138,6 @@ export class ReturnRemindersService {
     this.logger.log(
       `Aviso de devolución (${daysRemaining} días) enviado para ${product.sku}`,
     );
-  }
-
-  async sendTestEmail() {
-    const recipient = this.config.get<string>('MAIL_TO');
-    const sender = this.config.get<string>('MAIL_FROM');
-
-    if (!recipient || !sender) {
-      throw new Error('Faltan MAIL_TO o MAIL_FROM en la configuración.');
-    }
-
-    await this.transporter.sendMail({
-      from: sender,
-      to: recipient,
-      subject: 'Prueba del sistema de devoluciones del ERP',
-      text: [
-        'El sistema de correo del ERP funciona correctamente.',
-        '',
-        'Esta es una prueba del servicio de recordatorios de devoluciones.',
-        'No se ha modificado ningún producto.',
-        '',
-        'Los recordatorios automáticos se envían cuando faltan 7 días o menos, y de nuevo con 3 días o menos.',
-      ].join('\n'),
-    });
-
-    this.logger.log(`Correo de prueba enviado a ${recipient}`);
+    return true;
   }
 }

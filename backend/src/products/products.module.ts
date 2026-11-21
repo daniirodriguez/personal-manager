@@ -6,6 +6,11 @@ import { ReservationRemindersService } from './reservation-reminders.service';
 
 @Module({
   controllers: [ProductsController],
-  providers: [ProductsService, ReturnRemindersService, ReservationRemindersService],
+  providers: [
+    ProductsService,
+    ReturnRemindersService,
+    ReservationRemindersService,
+  ],
+  exports: [ReturnRemindersService, ReservationRemindersService],
 })
 export class ProductsModule {}

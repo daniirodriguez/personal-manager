@@ -1,0 +1,32 @@
+name: Revisión diaria de avisos
+
+# Despierta el backend de Render (plan gratuito) y lanza la revisión de
+# reservas y devoluciones. Repetirla no duplica avisos.
+on:
+  schedule:
+    # 07:00 UTC: las 08:00 en invierno y las 09:00 en verano (hora de Madrid).
+    # GitHub puede retrasar unos minutos las tareas programadas.
+    - cron: "0 7 * * *"
+  workflow_dispatch: # botón «Run workflow» para lanzarla a mano
+
+permissions: {}
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Lanzar la revisión diaria
+        env:
+          JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
+        run: |
+          if [ -z "$JOBS_SECRET" ]; then
+            echo "::error::Falta el secreto JOBS_SECRET en el repositorio."
+            exit 1
+          fi
+          # El primer intento puede tardar si el servidor estaba dormido.
+          curl --silent --show-error --fail-with-body \
+            --max-time 120 --retry 4 --retry-delay 30 --retry-all-errors \
+            -X POST \
+            -H "x-jobs-secret: $JOBS_SECRET" \
+            https://personal-erp-backend.onrender.com/jobs/daily
