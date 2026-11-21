@@ -1,5 +1,20 @@
-import { IsString, IsNumber, IsOptional, IsBoolean, IsDateString, IsEnum, IsInt, Min, Max, } from 'class-validator';
-import { ProductStatus, FiscalRegime, ExportDestination, PurchaseFiscalRegime, } from '@prisma/client';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  Min,
+  Max,
+} from 'class-validator';
+import {
+  ProductStatus,
+  FiscalRegime,
+  ExportDestination,
+  PurchaseFiscalRegime,
+} from '@prisma/client';
 
 export class CreateProductDto {
   @IsString()
@@ -44,6 +59,10 @@ export class CreateProductDto {
   @IsString()
   @IsOptional()
   supplier?: string;
+
+  @IsDateString()
+  @IsOptional()
+  purchaseDate?: string;
 
   @IsDateString()
   @IsOptional()
@@ -117,5 +136,4 @@ export class CreateProductDto {
   @IsEnum(ExportDestination)
   @IsOptional()
   exportDestination?: ExportDestination;
-  
 }

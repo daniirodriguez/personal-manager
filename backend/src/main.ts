@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { createValidationPipe } from './validation';
 
 /**
  * Orígenes (dominios del frontend) que pueden llamar a la API desde un
@@ -29,7 +30,7 @@ async function bootstrap() {
     app.enableCors();
   }
 
-  app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalPipes(createValidationPipe());
 
   await app.listen(3000);
 }

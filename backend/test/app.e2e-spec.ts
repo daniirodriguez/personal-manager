@@ -27,6 +27,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createValidationPipe } from './../src/validation';
 import { TokenVerifierService } from './../src/auth/token-verifier.service';
 import { MailService } from './../src/mail/mail.service';
 import { PrismaService } from './../src/prisma/prisma.service';
@@ -98,6 +99,7 @@ describe('API (e2e, sin servicios externos)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(createValidationPipe());
     await app.init();
   });
 
@@ -247,6 +249,75 @@ describe('API (e2e, sin servicios externos)', () => {
         .set(as('token-admin'))
         .expect(200);
       expect(prisma.product.delete).toHaveBeenCalledTimes(1);
+    });
+
+    it('puede cambiar la fecha de compra', async () => {
+      await request(app.getHttpServer())
+        .patch('/products/p1')
+        .set(as('token-admin'))
+        .send({ purchaseDate: '2026-11-01T00:00:00.000Z' })
+        .expect(200);
+      const [args] = prisma.product.update.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(args.data.purchaseDate).toBe('2026-11-01T00:00:00.000Z');
+    });
+
+    it('crea un producto con el cuerpo que envía la ficha', async () => {
+      await request(app.getHttpServer())
+        .post('/products')
+        .set(as('token-admin'))
+        .send({
+          name: 'Zapatilla',
+          category: 'Sneakers',
+          sku: 'SKU-1',
+          size: '42',
+          status: 'DISPONIBLE',
+          reservationReleaseDate: null,
+          purchaseDate: '2026-11-01T00:00:00.000Z',
+          supplier: 'Tienda',
+          purchasePrice: 100,
+          purchaseFiscalRegime: 'REBU',
+          purchaseVatRate: null,
+          additionalPrice: 0,
+          isPaid: true,
+          location: 'CASA',
+          facturaUrl: null,
+          returnEligible: false,
+          receivedDate: null,
+          returnWindowDays: null,
+          salePayout: null,
+          outboundShippingCost: null,
+          fiscalRegime: null,
+          exportDestination: null,
+          sellPrice: null,
+          sellPlatform: null,
+          sellDate: null,
+        })
+        .expect(201);
+      expect(prisma.product.create).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['un campo desconocido', { inventado: 1 }],
+      ['el id', { id: 'id-elegido-por-el-cliente' }],
+      ['la fecha de creación', { createdAt: '2020-01-01T00:00:00.000Z' }],
+      [
+        'la marca de aviso enviado',
+        { returnReminder7SentAt: '2099-01-01T00:00:00.000Z' },
+      ],
+      [
+        'el plazo de devolución calculado',
+        { returnDeadline: '2099-01-01T00:00:00.000Z' },
+      ],
+      ['una fecha de compra no válida', { purchaseDate: 'no-es-una-fecha' }],
+    ])('rechaza %s con 400 sin tocar la base de datos', async (_, body) => {
+      await request(app.getHttpServer())
+        .patch('/products/p1')
+        .set(as('token-admin'))
+        .send(body)
+        .expect(400);
+      expect(prisma.product.update).not.toHaveBeenCalled();
     });
   });
 
