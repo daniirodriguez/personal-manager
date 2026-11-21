@@ -12,9 +12,10 @@ import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
 import { deleteInvoice, openInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
 import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
-import { Upload } from "lucide-react"
+import { ChevronDown, Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
+import { notify, confirmAction } from "@/components/feedback"
 
 // La pestaña se abre antes de pedir el enlace: si se abriera después de
 // esperar, el navegador la bloquearía como ventana emergente.
@@ -26,7 +27,7 @@ async function openInvoiceInNewTab(stored: string) {
     else window.location.href = url
   } catch (err) {
     tab?.close()
-    alert(err instanceof Error ? err.message : "No se ha podido abrir la factura.")
+    notify(err instanceof Error ? err.message : "No se ha podido abrir la factura.", "error")
   }
 }
 
@@ -172,19 +173,22 @@ export function ItemSheet({
   const handleDeleteInvoice = async () => {
     if (!saleInvoice) return
     if (
-      !window.confirm(
-        `¿Borrar la factura ${saleInvoice.fullNumber} y su PDF?\n\nSi es la última de su serie, su número se reutilizará en la siguiente. Si no lo es, quedará un hueco en la numeración.`,
-      )
+      !(await confirmAction({
+        title: `Borrar factura ${saleInvoice.fullNumber}`,
+        message: "Se borrarán la factura y su PDF.\n\nSi es la última de su serie, su número se reutilizará en la siguiente. Si no lo es, quedará un hueco en la numeración.",
+        confirmLabel: "Borrar",
+        destructive: true,
+      }))
     )
       return
     try {
       const note = await deleteInvoice(saleInvoice.id)
       setIssuedInvoice(null)
       setInvoiceDeleted(true)
-      alert(note)
+      notify(note, "success")
       if (onSaved) onSaved()
     } catch (err) {
-      alert(`No se ha borrado la factura.\n${err instanceof Error ? err.message : ""}`)
+      notify(`No se ha borrado la factura.\n${err instanceof Error ? err.message : ""}`, "error")
     }
   }
   const saleLocked = isGuest || Boolean(saleInvoice)
@@ -234,7 +238,7 @@ export function ItemSheet({
     if (isGuest) return // 👈 Bloqueo extra por si un invitado intenta forzar el guardado
 
     if (formData.purchaseFiscalRegime === "CUSTOM_VAT" && !purchaseTax.isValid) {
-      alert("Indica un IVA de compra personalizado entre 0 y 100 %.")
+      notify("Indica un IVA de compra personalizado entre 0 y 100 %.", "error")
       return
     }
 
@@ -254,7 +258,7 @@ export function ItemSheet({
           .upload(fileName, facturaFile)
 
         if (error) {
-          alert("Error subiendo la factura a Supabase: " + error.message)
+          notify("Error subiendo la factura a Supabase: " + error.message, "error")
           setUploading(false)
           return
         }
@@ -340,17 +344,17 @@ export function ItemSheet({
         // se borra el archivo para no dejarlo huérfano en el almacén.
         if (previousFacturaUrl && previousFacturaUrl !== finalFacturaUrl) {
           const removed = await removeInvoiceFile(previousFacturaUrl)
-          if (!removed) alert("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.")
+          if (!removed) notify("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.", "info")
         }
         onOpenChange(false)
         if (onSaved) onSaved()
       } else {
         const err = await res.json()
-        alert("Error al guardar: " + JSON.stringify(err.message || err))
+        notify("Error al guardar: " + JSON.stringify(err.message || err), "error")
       }
     } catch (err) {
       console.error("Error de conexión:", err)
-      alert("No se pudo conectar con el servidor.")
+      notify("No se pudo conectar con el servidor.", "error")
     } finally {
       setUploading(false)
     }
@@ -360,18 +364,18 @@ export function ItemSheet({
   const handleRefundReceived = async () => {
     if (isGuest || !item?.id) return
     const amount = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(item.purchasePrice) || 0)
-    if (!window.confirm(`¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`)) return
+    if (!(await confirmAction({ title: "Reembolso recibido", message: `¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`, confirmLabel: "Sí, cerrar devolución", destructive: true }))) return
     try {
       const res = await apiFetch(`/products/${item.id}`, { method: "DELETE" })
       if (res.ok) {
         onOpenChange(false)
         if (onSaved) onSaved()
       } else {
-        alert("No se pudo cerrar la devolución. " + describeApiError(res.status))
+        notify("No se pudo cerrar la devolución. " + describeApiError(res.status), "error")
       }
     } catch (err) {
       console.error("Error al cerrar la devolución:", err)
-      alert("No se pudo conectar con el servidor.")
+      notify("No se pudo conectar con el servidor.", "error")
     }
   }
 
@@ -405,7 +409,7 @@ export function ItemSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full data-[side=right]:sm:max-w-[70vw] overflow-y-auto bg-zinc-950/1 backdrop-blur-xl border-l border-white/15 shadow-xl shadow-black/40 text-card-foreground p-6">
+      <SheetContent className="max-w-none overflow-y-auto bg-[oklch(0.2_0.026_236)] p-4 pt-[max(1rem,env(safe-area-inset-top))] text-foreground shadow-[var(--shadow-pop)] sm:p-6 data-[side=right]:w-full data-[side=right]:max-sm:border-0 data-[side=right]:sm:inset-y-3 data-[side=right]:sm:right-3 data-[side=right]:sm:h-auto data-[side=right]:sm:max-w-[min(70vw,880px)] data-[side=right]:sm:rounded-[22px] data-[side=right]:sm:border data-[side=right]:sm:border-[var(--rim)]">
         <SheetHeader className="space-y-1 mb-6">
           <div className="flex items-center gap-2">
             <StatusBadge status={formData.status} />
@@ -425,8 +429,11 @@ export function ItemSheet({
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* DATOS GENERALES */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Datos Generales</h3>
+          <details open className="group/section space-y-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Datos Generales</h3>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/section:rotate-180" />
+            </summary>
             
             <div>
               <label className="text-xs font-medium text-muted-foreground block mb-1">Nombre</label>
@@ -532,12 +539,15 @@ export function ItemSheet({
                 )}
               </div>
             )}
-          </div>
+          </details>
 
           {/* COMPRA */}
           {!isReturnInProgress && (
-          <div className="space-y-3 pt-2 border-t border-border/50">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Compra</h3>
+          <details open className="group/section space-y-3 pt-2 border-t border-border/50">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Compra</h3>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/section:rotate-180" />
+            </summary>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -756,7 +766,8 @@ export function ItemSheet({
             </div>
 
             {/* DEVOLUCIONES */}
-            <div className="space-y-3 pt-4 border-t border-border/50">
+            <details open className="group/dev space-y-3 pt-4 border-t border-border/50">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Devoluciones
@@ -766,6 +777,8 @@ export function ItemSheet({
                   Controla el plazo para devolver el artículo al proveedor.
                 </p>
               </div>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/dev:rotate-180" />
+            </summary>
 
               <div
                 className={`flex items-center justify-between gap-4 p-3 rounded-lg bg-muted/40 border border-border/50 ${
@@ -867,19 +880,22 @@ export function ItemSheet({
                   El seguimiento de devoluciones está desactivado para los productos vendidos.
                 </p>
               )}
-            </div>
+            </details>
 
-          </div>
+          </details>
 
           
           )}
 
           {/* VENTA (Si aplica) */}
           {showSellFields && (
-            <div className="space-y-3 pt-2 border-t border-border/50 animate-in fade-in-50 duration-200">
+            <details open className="group/section space-y-3 pt-2 border-t border-border/50 animate-in fade-in-50 duration-200">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Venta
               </h3>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/section:rotate-180" />
+            </summary>
 
               {/* Factura de venta */}
               {(saleInvoice || canIssueInvoice) && (
@@ -1220,12 +1236,12 @@ export function ItemSheet({
                   )}
                 </div>
               )}
-            </div>
+            </details>
           )}
 
 
           {/* BOTONES DE ACCIÓN */}
-          <div className="flex items-center gap-3 pt-4 border-t border-border">
+          <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-border bg-[oklch(0.2_0.026_236)] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6">
             <Button
               type="button"
               variant="outline"
@@ -1237,7 +1253,7 @@ export function ItemSheet({
             
             {/* Ocultamos el botón si es invitado */}
             {!isGuest && (
-              <Button type="submit" disabled={uploading} className="flex-1 bg-foreground text-background hover:bg-foreground/90 font-medium">
+              <Button type="submit" disabled={uploading} className="flex-1 font-medium">
                 {uploading ? "Guardando..." : "Guardar"}
               </Button>
             )}

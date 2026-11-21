@@ -2,6 +2,9 @@
 "use client"
 
 import { useState, useEffect, useMemo, useRef } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { gsap } from "gsap"
+import { prefersReducedMotion } from "@/lib/motion"
 import { useUserRole } from "@/components/auth-guard"
 import { LoadError } from "@/components/load-error"
 import { apiFetch, describeApiError, describeFetchFailure, fetchProductList } from "@/lib/api"
@@ -52,6 +55,7 @@ import {
   SheetTitle, 
   SheetDescription 
 } from "@/components/ui/sheet"
+import { notify, confirmAction } from "@/components/feedback"
 
 function fmt(n: number | null) {
   if (n == null) return "—"
@@ -119,14 +123,14 @@ export function Inventory() {
         // sin cuerpo JSON
       }
     }
-    alert(`No se ha podido ${action}.\n${reason}`)
+    notify(`No se ha podido ${action}.\n${reason}`, "error")
   }
 
   const openInvoicePreview = async (stored: string) => {
     try {
       setInvoicePreview(await invoiceViewUrl(stored))
     } catch (err) {
-      alert(err instanceof Error ? err.message : "No se ha podido abrir la factura.")
+      notify(err instanceof Error ? err.message : "No se ha podido abrir la factura.", "error")
     }
   }
 
@@ -146,6 +150,34 @@ export function Inventory() {
   useEffect(() => {
     fetchProducts()
   }, [])
+
+  // Las filas entran escalonadas solo la primera vez que llegan los datos;
+  // filtrar, ordenar o editar no vuelve a animarlas.
+  const tableWrapRef = useRef<HTMLDivElement>(null)
+  const rowsAnimated = useRef(false)
+  useEffect(() => {
+    if (rowsAnimated.current || !products.length || !tableWrapRef.current) return
+    rowsAnimated.current = true
+    if (prefersReducedMotion()) return
+    const rows = Array.from(tableWrapRef.current.querySelectorAll("tbody tr")).slice(0, 18)
+    gsap.from(rows, { opacity: 0, y: 10, duration: 0.45, stagger: 0.03, ease: "power3.out", clearProps: "transform,opacity" })
+  }, [products])
+
+  // Desde la búsqueda rápida: /erp-negocio/inventario?abrir=<id> abre la ficha de ese producto.
+  const router = useRouter()
+  const openParam = useSearchParams().get("abrir")
+  const [handledOpen, setHandledOpen] = useState<string | null>(null)
+  if (openParam && openParam !== handledOpen && products.length) {
+    setHandledOpen(openParam)
+    const target = products.find((p) => String(p.id) === openParam)
+    if (target) {
+      setSelectedItem(target)
+      setSheetOpen(true)
+    }
+  }
+  useEffect(() => {
+    if (openParam && handledOpen === openParam) router.replace("/erp-negocio/inventario", { scroll: false })
+  }, [openParam, handledOpen, router])
 
   // EXTRACCIÓN DINÁMICA DE PLATAFORMAS (Lee las que existen en la BD)
   const availablePlatforms = useMemo(() => {
@@ -336,7 +368,7 @@ export function Inventory() {
         }
       }
 
-      alert(`Importación completada:\n✅ ${success} añadidos\n❌ ${errors} errores`)
+      notify(`Importación completada:\n✅ ${success} añadidos\n❌ ${errors} errores`, "info")
       fetchProducts()
     }
     
@@ -347,7 +379,7 @@ export function Inventory() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
     if (userRole !== 'admin') return
-    if (!window.confirm("¿Seguro que quieres borrar este artículo definitivamente?")) return
+    if (!(await confirmAction({ title: "Borrar artículo", message: "¿Seguro que quieres borrar este artículo definitivamente?", confirmLabel: "Borrar", destructive: true }))) return
     try {
       const res = await apiFetch(`/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
@@ -363,7 +395,7 @@ export function Inventory() {
     e.stopPropagation()
     if (userRole !== 'admin') return
     const amount = fmt(item.purchasePrice)
-    if (!window.confirm(`¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`)) return
+    if (!(await confirmAction({ title: "Reembolso recibido", message: `¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`, confirmLabel: "Sí, cerrar devolución", destructive: true }))) return
     try {
       const res = await apiFetch(`/products/${item.id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
@@ -469,7 +501,7 @@ export function Inventory() {
   const handleUndoSell = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
     if (userRole !== 'admin') return
-    if (!window.confirm("¿Deshacer venta y devolver al stock?")) return
+    if (!(await confirmAction({ title: "Deshacer venta", message: "El artículo vuelve al stock y se borran los datos de la venta.", confirmLabel: "Deshacer" }))) return
     try {
       const res = await apiFetch(`/products/${id}`, {
         method: 'PATCH',
@@ -540,7 +572,7 @@ export function Inventory() {
         {loadError && <LoadError message={loadError} onRetry={fetchProducts} />}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-semibold text-foreground">Inventario</h1>
+            <h1 className="text-2xl font-extrabold text-foreground">Inventario</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               {filtered.length} artículos encontrados
             </p>
@@ -554,7 +586,7 @@ export function Inventory() {
           <Button 
             variant="outline" 
             onClick={() => setFilterSheetOpen(true)}
-            className="h-9 gap-2 text-sm font-medium border-input bg-background shadow-xs hover:bg-accent relative"
+            className="h-9 gap-2 text-sm font-medium relative"
           >
             <Filter className="size-3.5" />
             Filtros
@@ -572,14 +604,14 @@ export function Inventory() {
               placeholder="Buscar por nombre, SKU, proveedor…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9 text-sm bg-background"
+              className="glass pl-9 h-9 rounded-full text-sm"
             />
           </div>
 
           <Button
             size="sm"
             variant="outline"
-            className="h-9 gap-2 text-sm bg-background"
+            className="h-9 gap-2 text-sm"
             onClick={handleExportWTS}
             title="Descargar CSV con los productos disponibles"
           >
@@ -594,7 +626,7 @@ export function Inventory() {
             <input type="file" accept=".csv" id="csv-upload" className="hidden" onChange={handleFileUpload} />
             {userRole === 'admin' && (
               <>
-                <Button size="sm" variant="outline" className="h-9 gap-2 text-sm bg-background" onClick={() => setImportModalOpen(true)}>
+                <Button size="sm" variant="outline" className="h-9 gap-2 text-sm" onClick={() => setImportModalOpen(true)}>
                   <Upload className="size-3.5" />
                   Importar CSV
                 </Button>
@@ -608,10 +640,10 @@ export function Inventory() {
         </div>
 
         {/* TABLA PRINCIPAL */}
-        <div className="w-full min-w-0 max-w-full rounded-lg border border-border overflow-hidden">
+        <div ref={tableWrapRef} className="glass w-full min-w-0 max-w-full rounded-[20px] overflow-hidden">
             <Table className="min-w-[1400px]"> 
               <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableRow className="bg-white/[0.02] hover:bg-white/[0.02]">
                   <TableHead className="text-xs uppercase text-muted-foreground w-64">Artículo</TableHead>
                   <TableHead className="text-xs uppercase text-muted-foreground">Cat.</TableHead>
                   <TableHead className="text-xs uppercase text-muted-foreground">SKU</TableHead>
@@ -793,7 +825,7 @@ export function Inventory() {
 
         {/* PANEL LATERAL DE FILTROS AVANZADOS */}
         <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
-          <SheetContent side="left" className="w-full sm:max-w-sm overflow-y-auto bg-card border-r border-border text-card-foreground p-6">
+          <SheetContent side="left" className="w-full sm:max-w-sm overflow-y-auto bg-popover border-r border-[var(--rim)] text-card-foreground p-6">
             <SheetHeader className="mb-6">
               <SheetTitle className="text-xl font-bold">Filtros Avanzados</SheetTitle>
               <SheetDescription className="text-xs">Refina tu búsqueda por estado, plataforma o fechas.</SheetDescription>
@@ -884,8 +916,8 @@ export function Inventory() {
 
         {/* MODALES FLOTANTES */}
         {userRole === 'admin' && sellModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-md p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md p-6 rounded-[22px] bg-popover border border-[var(--rim)] shadow-[var(--shadow-pop)] text-card-foreground space-y-4">
               <div className="space-y-1"><h2 className="text-lg font-semibold tracking-tight">Registrar Venta</h2></div>
               <form onSubmit={handleConfirmSell} className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
@@ -912,7 +944,7 @@ export function Inventory() {
                           exportDestination: paymentMethod === "EFECTIVO" ? "" : sellForm.exportDestination,
                         })
                       }}
-                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                      className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground"
                     >
                       <option value="PLATAFORMA">Plataforma / transferencia</option>
                       <option value="EFECTIVO">Efectivo</option>
@@ -935,7 +967,7 @@ export function Inventory() {
                         value={sellForm.fiscalRegime}
                         onChange={(e) => setSellForm({ ...sellForm, fiscalRegime: e.target.value, exportDestination: e.target.value === "EXPORTACION" ? sellForm.exportDestination : "" })}
                         required
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground"
                       >
                         <option value="">Seleccionar régimen</option>
                         <option value="REBU">REBU</option>
@@ -952,7 +984,7 @@ export function Inventory() {
                           value={sellForm.exportDestination}
                           onChange={(e) => setSellForm({ ...sellForm, exportDestination: e.target.value })}
                           required
-                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                          className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground"
                         >
                           <option value="">Seleccionar destino</option>
                           <option value="CANARIAS">Canarias</option>
@@ -977,8 +1009,8 @@ export function Inventory() {
         )}
 
         {userRole === 'admin' && enviadoModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-sm p-6 rounded-xl bg-card space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm p-6 rounded-[22px] bg-popover border border-[var(--rim)] shadow-[var(--shadow-pop)] space-y-4">
               <div className="space-y-1"><h2 className="text-lg font-semibold">Confirmar Envío</h2></div>
               <div className="flex gap-3"><Button type="button" variant="outline" className="flex-1" onClick={() => setEnviadoModalOpen(false)}>Cancelar</Button><Button type="button" className="flex-1 bg-amber-600 text-white" onClick={handleConfirmEnviado}>Sí, enviado</Button></div>
             </div>
@@ -986,8 +1018,8 @@ export function Inventory() {
         )}
 
         {userRole === 'admin' && cobradoModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-sm p-6 rounded-xl bg-card space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm p-6 rounded-[22px] bg-popover border border-[var(--rim)] shadow-[var(--shadow-pop)] space-y-4">
               <div className="space-y-1"><h2 className="text-lg font-semibold">Cerrar venta</h2><p className="text-sm text-muted-foreground">El cobro ya está confirmado. ¿Quieres cerrar esta venta?</p></div>
               <div className="flex gap-3"><Button type="button" variant="outline" className="flex-1" onClick={() => setCobradoModalOpen(false)}>Cancelar</Button><Button type="button" className="flex-1 bg-cyan-600 text-white" onClick={handleConfirmCobrado}>Sí, cerrar venta</Button></div>
             </div>
@@ -995,8 +1027,8 @@ export function Inventory() {
         )}
 
         {userRole === 'admin' && importModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-sm p-6 rounded-xl bg-card space-y-5">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm p-6 rounded-[22px] bg-popover border border-[var(--rim)] shadow-[var(--shadow-pop)] space-y-5">
               <div className="space-y-1"><h2 className="text-lg font-semibold">Importar Inventario</h2></div>
               <div className="flex flex-col gap-3">
                 <Button onClick={() => { importTypeRef.current = 'DISPONIBLE'; document.getElementById('csv-upload')?.click(); setImportModalOpen(false); }}>Subir Stock</Button>

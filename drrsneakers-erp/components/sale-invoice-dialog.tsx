@@ -9,6 +9,7 @@ import {
   type InvoiceType,
   type SaleInvoice,
 } from "@/lib/sale-invoices"
+import { notify, confirmAction } from "@/components/feedback"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- los productos llegan sin tipar desde la API */
 
@@ -57,9 +58,11 @@ export function SaleInvoiceDialog({
     if (needsComplete) return
     const series = type === "COMPLETA" ? "FG" : "FS"
     if (
-      !window.confirm(
-        `Se emitirá una factura ${type === "COMPLETA" ? "completa" : "simplificada"} de la serie ${series} por ${price}.\n\nUna factura emitida no se puede borrar, y la venta quedará bloqueada (no se podrá deshacer ni cambiar su precio, fecha o régimen).`,
-      )
+      !(await confirmAction({
+        title: "Emitir factura",
+        message: `Se emitirá una factura ${type === "COMPLETA" ? "completa" : "simplificada"} de la serie ${series} por ${price}.\n\nMientras tenga factura, la venta no se podrá deshacer ni cambiar de precio, fecha o régimen.`,
+        confirmLabel: "Emitir",
+      }))
     )
       return
 
@@ -75,16 +78,17 @@ export function SaleInvoiceDialog({
       })
     } catch (err) {
       setBusy(false)
-      alert(`No se ha emitido la factura.\n${err instanceof Error ? err.message : ""}`)
+      notify(`No se ha emitido la factura.\n${err instanceof Error ? err.message : ""}`, "error")
       return
     }
     try {
       invoice = await storeInvoicePdf(invoice)
     } catch (err) {
-      alert(
+      notify(
         `La factura ${invoice.fullNumber} está emitida, pero no se ha podido guardar su PDF.\n${
           err instanceof Error ? err.message : ""
         }\nSe volverá a intentar al pulsar «Ver factura».`,
+        "error",
       )
     }
     setBusy(false)

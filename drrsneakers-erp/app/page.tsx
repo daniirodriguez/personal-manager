@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 const modules = [
   { href: "/finanzas", title: "Finanzas personales", icon: Wallet, status: "En preparación", description: "Ingresos, gastos, presupuestos y objetivos de ahorro." },
-  { href: "/erp-negocio", title: "ERP Negocio", icon: Store, status: "Disponible", description: "Resumen e inventario del negocio de sneakers." },
+  { href: "/erp-negocio", title: "Negocio", icon: Store, status: "Disponible", description: "Resumen, inventario, facturas y cuentas del negocio." },
   { href: "/inversiones", title: "Inversiones", icon: TrendingUp, status: "En preparación", description: "Cartera, operaciones y evolución de tus inversiones." },
 ]
 

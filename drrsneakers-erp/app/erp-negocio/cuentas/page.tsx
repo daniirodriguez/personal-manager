@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { KeyRound } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
-export const metadata: Metadata = { title: "ERP · Cuentas" }
+export const metadata: Metadata = { title: "Negocio · Cuentas" }
 
 export default function AccountsPage() {
   return (

@@ -1,5 +1,6 @@
 import { apiFetch, describeApiError } from "@/lib/api"
 import { supabase } from "@/lib/supabase"
+import { notify } from "@/components/feedback"
 
 /* Facturas de venta: emisión (backend), PDF (navegador) y almacén (Supabase). */
 
@@ -335,7 +336,7 @@ export async function openInvoicePdf(summary: Pick<InvoiceSummary, "id" | "pdfPa
     else window.location.href = data.signedUrl
   } catch (err) {
     tab?.close()
-    alert(err instanceof Error ? err.message : "No se ha podido abrir la factura.")
+    notify(err instanceof Error ? err.message : "No se ha podido abrir la factura.", "error")
   }
 }
 

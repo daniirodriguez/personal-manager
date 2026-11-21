@@ -9,6 +9,7 @@ import {
   storeInvoicePdf,
   type SaleInvoice,
 } from "@/lib/sale-invoices"
+import { notify, confirmAction } from "@/components/feedback"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- los productos llegan sin tipar desde la API */
 
@@ -78,9 +79,11 @@ export function InvoiceBatchDialog({
   const submit = async () => {
     if (!selected.length) return
     if (
-      !window.confirm(
-        `Se emitirán ${selected.length} facturas simplificadas (serie FS) por un total de ${money(total)}, numeradas por fecha de venta y con fecha de expedición de hoy.\n\nLas facturas emitidas no se pueden borrar y esas ventas quedarán bloqueadas.`,
-      )
+      !(await confirmAction({
+        title: "Emitir facturas",
+        message: `Se emitirán ${selected.length} facturas simplificadas (serie FS) por un total de ${money(total)}, numeradas por fecha de venta y con fecha de expedición de hoy.\n\nMientras tengan factura, esas ventas no se podrán deshacer ni cambiar de precio, fecha o régimen.`,
+        confirmLabel: `Emitir ${selected.length}`,
+      }))
     )
       return
     setBusy(true)
@@ -93,7 +96,7 @@ export function InvoiceBatchDialog({
     } catch (err) {
       setBusy(false)
       setProgress("")
-      alert(`No se ha emitido ninguna factura.\n${err instanceof Error ? err.message : ""}`)
+      notify(`No se ha emitido ninguna factura.\n${err instanceof Error ? err.message : ""}`, "error")
       return
     }
     const stored: SaleInvoice[] = []

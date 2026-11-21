@@ -11,12 +11,14 @@
     "test:sale-tax": "node tests/sale-tax.test.cjs"
   },
   "dependencies": {
+    "@gsap/react": "2.1.2",
     "@supabase/supabase-js": "^2.109.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.4.0",
     "date-fns": "^4.4.0",
     "exceljs": "4.4.0",
+    "gsap": "3.15.1",
     "lucide-react": "^1.27.0",
     "next": "16.4.6",
     "pdf-lib": "1.17.1",

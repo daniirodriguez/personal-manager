@@ -28,7 +28,9 @@ import { useUserRole } from "@/components/auth-guard"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
-import { Progress } from "@/components/ui/progress"
+import { CountUp } from "@/components/count-up"
+import { Dac7Panel } from "@/components/dac7-panel"
+import { notify } from "@/components/feedback"
 
 function fmt(n: number) {
   return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
@@ -75,7 +77,6 @@ export function Dashboard() {
     to: new Date(thisYear, 11, 31),
   })
 
-  const [selectedPlatform, setSelectedPlatform] = useState<string>("")
   const now = new Date()
   const [ivaYear, setIvaYear] = useState(String(now.getFullYear()))
   const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
@@ -89,12 +90,11 @@ export function Dashboard() {
       await downloadQuarterlyExport(products, Number(ivaYear), Number(ivaQuarter))
     } catch (err) {
       console.error("Error al exportar:", err)
-      alert("No se ha podido generar el Excel. Inténtalo de nuevo.")
+      notify("No se ha podido generar el Excel. Inténtalo de nuevo.", "error")
     } finally {
       setExporting(false)
     }
   }
-  const platforms = Array.from(new Set(products.map(p => p.sellPlatform).filter(Boolean))).sort()
 
   const loadProducts = () => {
     fetchProductList()
@@ -316,11 +316,13 @@ export function Dashboard() {
   const totalArticulosChart = stockDistributionData.reduce((sum, item) => sum + item.value, 0)
 
   const kpis = [
-    { title: "Capital en Stock", value: fmt(capitalEnStock), icon: Wallet, sub: "Histórico: Coste sin vender" },
-    { title: "Pagos Pendientes", value: fmt(pagosPendientes), icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
+    { title: "Beneficio operativo", value: beneficioBruto, icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
+    { title: "Facturación", value: facturacionTotal, icon: Calculator, sub: "Facturación total"},
+    { title: "Capital en Stock", value: capitalEnStock, icon: Wallet, sub: "Histórico: Coste sin vender" },
+    { title: "Pagos Pendientes", value: pagosPendientes, icon: ArrowUpCircle, sub: "Histórico: Compras sin abonar" },
     {
       title: "Cobros Pendientes",
-      value: fmt(cobrosPendientes),
+      value: cobrosPendientes,
       icon: ArrowDownCircle,
       sub: (
         <span className="flex flex-col gap-0.5">
@@ -329,41 +331,18 @@ export function Dashboard() {
         </span>
       ),
     },
-    { title: "Facturación", value: fmt(facturacionTotal), icon: Calculator, sub: "Facturación total"},
-    { title: "Beneficio operativo", value: fmt(beneficioBruto), icon: TrendingUp, sub: `ROI: ${roiMedio.toFixed(2)}%` },
-    { title: "Coste de ventas", value: fmt(costeTotalSalidas), icon: TrendingDown, sub: "Compra + extras + envío registrado"},
+    { title: "Coste de ventas", value: costeTotalSalidas, icon: TrendingDown, sub: "Compra + extras + envío registrado"},
   ]
 
 
 
-  // --- LÓGICA DAC7 ---
-  const currentYear = new Date().getFullYear()
-
-  const dac7Sales = products.filter(p => {
-    // Aquí usamos exactamente tu variable sellPlatform
-    const matchesPlatform = p.sellPlatform === selectedPlatform 
-    const isSold = (p.status === 'VENDIDO' || p.status === 'PENDIENTE' || p.status === 'ENVIO') && p.sellPrice != null
-    const dac7Date = p.accrualDate || p.sellDate
-
-    const isCurrentYear = dac7Date
-      ? new Date(dac7Date).getFullYear() === currentYear
-      : false
-
-    return matchesPlatform && isSold && isCurrentYear
-  })
-
-  const dac7Count = dac7Sales.length
-  const dac7Volume = dac7Sales.reduce((sum, p) => sum + (parseFloat(p.sellPrice) || 0), 0)
-
-  const dac7CountPercent = Math.min((dac7Count / 30) * 100, 100)
-  const dac7VolumePercent = Math.min((dac7Volume / 2000) * 100, 100)
 
   return (
     <div className="flex flex-col gap-6">
       {loadError && <LoadError message={loadError} onRetry={loadProducts} />}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-extrabold text-foreground">Resumen del negocio</h1>
           <p className="text-sm text-muted-foreground mt-1">Resumen financiero de drrsneakers</p>
         </div>
 
@@ -374,7 +353,7 @@ export function Dashboard() {
                 id="date"
                 variant={"outline"}
                 className={cn(
-                  "w-[260px] justify-start text-left font-normal bg-card border-border shadow-sm",
+                  "w-[260px] justify-start text-left font-normal",
                   !date && "text-muted-foreground"
                 )}
               >
@@ -457,20 +436,24 @@ export function Dashboard() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-        {kpis.map(({ title, value, icon: Icon, sub }) => (
-          <Card key={title} className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
-            <CardHeader className="pb-2 pt-5 px-5">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-[13px] font-medium text-muted-foreground">{title}</CardTitle>
-                <Icon className="size-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-            <CardContent className="px-5 pb-5">
-              <p className="text-2xl font-bold text-foreground tracking-tight">{value}</p>
-              <p className="text-[11px] text-muted-foreground mt-1.5">{sub}</p>
-            </CardContent>
-          </Card>
-        ))}
+        {kpis.map(({ title, value, icon: Icon, sub }, index) => {
+          // El primer indicador (beneficio operativo) va destacado.
+          const hero = index === 0
+          return (
+            <Card key={title} className={cn(hero && "border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] text-primary-foreground")}>
+              <CardHeader className="pb-2 pt-5 px-5">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className={cn("font-sans text-[11px] font-semibold uppercase tracking-wider", hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{title}</CardTitle>
+                  <Icon className={cn("size-4 shrink-0", hero ? "text-primary-foreground/70" : "text-muted-foreground")} />
+                </div>
+              </CardHeader>
+              <CardContent className="px-5 pb-5">
+                <p className="font-display text-2xl font-bold tabular-nums"><CountUp value={value} format={fmt} /></p>
+                <div className={cn("text-[11px] mt-1.5", hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{sub}</div>
+              </CardContent>
+            </Card>
+          )
+        })}
       </div>
 
       {batchOpen && (
@@ -487,7 +470,7 @@ export function Dashboard() {
       )}
 
       {/* ESTIMACIÓN FISCAL SENCILLA */}
-      <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
+      <Card>
         <CardHeader className="px-6 pt-6 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="rounded-lg bg-primary/10 p-2 text-primary"><ReceiptText className="size-5" /></div>
@@ -555,7 +538,7 @@ export function Dashboard() {
       </Card>
 
       {/* REVISIÓN NECESARIA: solo operaciones posteriores al alta */}
-      <Card className="border border-amber-500/30 bg-card/40 shadow-sm rounded-xl">
+      <Card className="border-amber-500/30">
         <CardHeader className="px-6 pt-5 pb-3">
           <div className="flex items-start gap-3">
             <div className="rounded-lg bg-amber-500/10 p-2 text-amber-600">
@@ -597,7 +580,7 @@ export function Dashboard() {
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2 border border-border/50 bg-card/40 shadow-sm rounded-xl">
+        <Card className="lg:col-span-2">
           {/* SUSTITÚYELO POR ESTO: */}
           <CardHeader className="px-6 pt-6 pb-2">
             <div className="flex items-center justify-between">
@@ -647,7 +630,7 @@ export function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl flex flex-col">
+        <Card className="flex flex-col">
           <CardHeader className="px-6 pt-6 pb-0">
             <CardTitle className="text-base font-semibold text-foreground">Distribución del Stock</CardTitle>
             <p className="text-sm text-muted-foreground">Activos totales vs. Salidas del periodo</p>
@@ -684,58 +667,8 @@ export function Dashboard() {
         </Card>
       </div>
 
-      {/* SECCIÓN DAC7 */}
-      <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
-        <CardHeader className="px-6 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <CardTitle className="text-base font-semibold text-foreground">Límite Fiscal (DAC7) - {currentYear}</CardTitle>
-            <p className="text-sm text-muted-foreground">Monitoriza tus límites legales por plataforma</p>
-          </div>
-          <Select value={selectedPlatform} onValueChange={setSelectedPlatform}>
-            <SelectTrigger className="w-[180px] bg-background">
-              <SelectValue placeholder="Plataforma" />
-            </SelectTrigger>
-            <SelectContent>
-              {platforms.map(p => (
-                <SelectItem key={p} value={p}>{p}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardHeader>
-        <CardContent className="px-6 pb-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-2">
-            
-            {/* Límite de Volumen (€) */}
-            <div className="space-y-3">
-              <div className="flex justify-between text-sm">
-                <span className="font-medium text-muted-foreground">Volumen de ventas</span>
-                <span className="font-bold">{fmt(dac7Volume)} / 2.000,00 €</span>
-              </div>
-              <Progress value={dac7VolumePercent} className={cn("h-2.5", dac7Volume >= 2000 ? "bg-red-500" : "")} />
-              <p className="text-xs text-muted-foreground text-right">
-                {dac7Volume >= 2000 
-                  ? <span className="text-red-500 font-semibold">¡Límite superado!</span> 
-                  : `Margen disponible: ${fmt(2000 - dac7Volume)}`}
-              </p>
-            </div>
-
-            {/* Límite de Transacciones */}
-            <div className="space-y-3">
-              <div className="flex justify-between text-sm">
-                <span className="font-medium text-muted-foreground">Número de transacciones</span>
-                <span className="font-bold">{dac7Count} / 30 ventas</span>
-              </div>
-              <Progress value={dac7CountPercent} className={cn("h-2.5", dac7Count >= 30 ? "bg-red-500" : "")} />
-              <p className="text-xs text-muted-foreground text-right">
-                {dac7Count >= 30 
-                  ? <span className="text-red-500 font-semibold">¡Límite superado!</span> 
-                  : `Margen disponible: ${30 - dac7Count} ventas`}
-              </p>
-            </div>
-
-          </div>
-        </CardContent>
-      </Card>
+      {/* DAC7 por plataforma */}
+      <Dac7Panel products={products} />
 
     </div>
   )
