@@ -3,10 +3,20 @@
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Search } from "lucide-react"
+import { LogOut, Search } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isActive, isBusinessPath, mainItems, openCommandPalette } from "@/components/nav-items"
 import { usePill } from "@/lib/use-pill"
+import { supabase } from "@/lib/supabase"
+import { useUserRole } from "@/components/auth-guard"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 /**
  * Barra superior fija (estilo Cadra): marca a la izquierda, apartados en el
@@ -16,6 +26,8 @@ import { usePill } from "@/lib/use-pill"
 export function TopBar() {
   const pathname = usePathname()
   const { listRef, pillRef } = usePill<HTMLElement, HTMLSpanElement>(pathname)
+  const role = useUserRole()
+  const isAdmin = role === "admin"
 
   const active = (href: string) => (href === "/erp-negocio" ? isBusinessPath(pathname) : isActive(pathname, href))
 
@@ -30,6 +42,15 @@ export function TopBar() {
           <span className="hidden flex-col leading-tight sm:flex">
             <span className="font-display text-[15px] font-extrabold text-foreground">drrsneakers</span>
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Finanzas · Negocio</span>
+          </span>
+          <span
+            title={isAdmin ? "Sesión de administrador" : "Sesión de invitado (solo lectura)"}
+            className={cn(
+              "rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+              isAdmin ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground",
+            )}
+          >
+            {isAdmin ? "Admin" : "Invitado"}
           </span>
         </Link>
 
@@ -72,10 +93,26 @@ export function TopBar() {
             <span className="hidden sm:inline">Buscar</span>
             <kbd className="hidden rounded border border-border px-1.5 font-sans text-[10px] md:inline">Ctrl K</kbd>
           </button>
-          <div data-intro="item" className="hidden items-center gap-2 rounded-full border border-[var(--rim)] bg-background/30 py-1 pr-3 pl-1 lg:flex">
-            <Image src="/drr-logo.png" alt="" width={30} height={30} className="size-[30px] rounded-full bg-black/40 object-contain p-0.5" />
-            <span className="text-[13px] font-semibold text-foreground">Dani R.</span>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              data-intro="item"
+              aria-label="Perfil y cerrar sesión"
+              className="flex items-center gap-2 rounded-full border border-[var(--rim)] bg-background/30 p-1 transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:pr-3"
+            >
+              <Image src="/drr-logo.png" alt="" width={30} height={30} className="size-[30px] rounded-full bg-black/40 object-contain p-0.5" />
+              <span className="hidden text-[13px] font-semibold text-foreground lg:inline">Dani R.</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48 rounded-2xl">
+              <DropdownMenuLabel className="text-xs text-muted-foreground">
+                {isAdmin ? "Administrador" : "Invitado (solo lectura)"}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void supabase.auth.signOut()} className="text-red-400 focus:text-red-300">
+                <LogOut className="size-4" aria-hidden="true" />
+                Cerrar sesión
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </header>

@@ -164,18 +164,11 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     return <MfaEnroll onVerified={refreshMfa} />
   }
 
-  // Si está logueado y tiene rol, carga la aplicación normal y añade un botón flotante abajo a la derecha para cerrar sesión
+  // Con sesión y rol, carga la aplicación. El rol se ve junto al logo y
+  // «Cerrar sesión» está en el menú del perfil (barra superior).
   return (
     <UserRoleContext.Provider value={userRole}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 bg-card border border-border shadow-lg px-4 py-2 rounded-full">
-        <span className="text-xs font-semibold">
-          {userRole === 'admin' ? '👑 Modo Admin' : '👁️ Modo Invitado'}
-        </span>
-        <Button variant="destructive" size="sm" className="h-7 px-3 text-xs rounded-full" onClick={() => supabase.auth.signOut()}>
-          Salir
-        </Button>
-      </div>
     </UserRoleContext.Provider>
   )
 }
