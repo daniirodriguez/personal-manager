@@ -89,6 +89,7 @@ export async function downloadQuarterlyExport(products: any[], year: number, qua
   salesSheet.columns = [
     { header: "Fecha venta", key: "sellDate", width: 12, style: { numFmt: DATE } },
     { header: "Fecha devengo", key: "accrualDate", width: 13, style: { numFmt: DATE } },
+    { header: "Nº factura", key: "invoice", width: 11 },
     { header: "SKU", key: "sku", width: 14 },
     { header: "Producto", key: "name", width: 36 },
     { header: "Talla", key: "size", width: 8 },
@@ -127,6 +128,7 @@ export async function downloadQuarterlyExport(products: any[], year: number, qua
     salesSheet.addRow({
       sellDate: excelDate(p.sellDate),
       accrualDate: excelDate(p.accrualDate),
+      invoice: p.saleInvoices?.[0]?.fullNumber ?? "",
       sku: p.sku,
       name: p.name,
       size: p.size,

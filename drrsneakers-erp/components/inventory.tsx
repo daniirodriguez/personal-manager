@@ -108,8 +108,17 @@ export function Inventory() {
   const [invoicePreview, setInvoicePreview] = useState<string | null>(null)
 
   // Avisa cuando el servidor rechaza una operación o no se puede contactar con él.
-  const notifyFailure = (action: string, res?: Response) => {
-    const reason = res ? describeApiError(res.status) : describeFetchFailure(null)
+  const notifyFailure = async (action: string, res?: Response) => {
+    let reason = res ? describeApiError(res.status) : describeFetchFailure(null)
+    // 400/409 traen el motivo concreto (por ejemplo, una venta con factura emitida).
+    if (res && (res.status === 400 || res.status === 409)) {
+      try {
+        const body = (await res.json()) as { message?: string | string[] }
+        if (body.message) reason = Array.isArray(body.message) ? body.message.join(" ") : body.message
+      } catch {
+        // sin cuerpo JSON
+      }
+    }
     alert(`No se ha podido ${action}.\n${reason}`)
   }
 

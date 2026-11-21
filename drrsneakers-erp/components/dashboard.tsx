@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
-import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle, Download } from "lucide-react"
+import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertTriangle, Download, FileText } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { LoadError } from "@/components/load-error"
@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { BUSINESS_START_DATE, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
 import { downloadQuarterlyExport } from "@/lib/quarterly-export"
+import { InvoiceBatchDialog, pendingInvoiceSales } from "@/components/invoice-batch-dialog"
+import { useUserRole } from "@/components/auth-guard"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
@@ -78,6 +80,8 @@ export function Dashboard() {
   const [ivaYear, setIvaYear] = useState(String(now.getFullYear()))
   const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
   const [exporting, setExporting] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
+  const userRole = useUserRole()
 
   const handleExport = async () => {
     setExporting(true)
@@ -469,6 +473,19 @@ export function Dashboard() {
         ))}
       </div>
 
+      {batchOpen && (
+        <InvoiceBatchDialog
+          products={products}
+          year={Number(ivaYear)}
+          quarter={Number(ivaQuarter)}
+          onClose={() => setBatchOpen(false)}
+          onDone={() => {
+            setBatchOpen(false)
+            loadProducts()
+          }}
+        />
+      )}
+
       {/* ESTIMACIÓN FISCAL SENCILLA */}
       <Card className="border border-border/50 bg-card/40 shadow-sm rounded-xl">
         <CardHeader className="px-6 pt-6 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -501,6 +518,12 @@ export function Dashboard() {
               <Download className="size-4" />
               {exporting ? "Generando…" : "Exportar para el gestor"}
             </Button>
+            {userRole === "admin" && (
+              <Button variant="outline" onClick={() => setBatchOpen(true)} disabled={products.length === 0}>
+                <FileText className="size-4" />
+                Emitir facturas ({pendingInvoiceSales(products, Number(ivaYear), Number(ivaQuarter)).length})
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="px-6 pb-6">

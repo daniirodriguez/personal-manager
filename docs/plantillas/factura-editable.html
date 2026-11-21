@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Plantilla editable de factura para autónomo en España: REBU y régimen general del IVA.">
+<title>Plantilla de factura — REBU y régimen general</title>
+<style>
+  :root {
+    --navy: #17365D;
+    --blue: #2F5597;
+    --pale: #EAF1F8;
+    --border: #C9D1D9;
+    --muted: #5B6573;
+    --ink: #202833;
+    --white: #FFFFFF;
+    --paper: #FFFFFF;
+    --warning: #8A4B08;
+    --warning-bg: #FFF6E8;
+  }
+  * { box-sizing: border-box; }
+  html { background: #eef1f4; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: Arial, Inter, Helvetica, sans-serif;
+    font-size: 12px;
+    line-height: 1.42;
+    background: #eef1f4;
+  }
+  .toolbar, .internal-notes {
+    max-width: 210mm;
+    margin: 16px auto 12px;
+    padding: 14px 16px;
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .toolbar h1 { margin: 0 0 6px; color: var(--navy); font-size: 18px; }
+  .toolbar p, .internal-notes p { margin: 4px 0 10px; }
+  .toolbar-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+  .control label { display: block; color: var(--muted); font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+  .control select { width: 100%; }
+  button, .toolbar select, .toolbar input {
+    font: inherit;
+  }
+  .toolbar select {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 7px 8px;
+    background: white;
+    min-height: 34px;
+    color: var(--ink);
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    border: 1px solid var(--navy);
+    background: var(--navy);
+    color: #fff;
+    border-radius: 4px;
+    padding: 8px 12px;
+    cursor: pointer;
+    font-weight: 700;
+  }
+  button.secondary { color: var(--navy); background: #fff; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #4D90FE; outline-offset: 1px; }
+  .notice { padding: 9px 10px; border-left: 3px solid var(--blue); background: var(--pale); margin-top: 10px; }
+  .warning { color: var(--warning); background: var(--warning-bg); border-left-color: #B96B14; }
+  .invoice {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto 18px;
+    padding: 15mm 14mm 13mm;
+    background: var(--paper);
+    box-shadow: 0 3px 18px rgba(20, 35, 50, .12);
+  }
+  .header {
+    display: grid;
+    grid-template-columns: 1.25fr .9fr;
+    gap: 16px;
+    padding-bottom: 15px;
+    border-bottom: 3px solid var(--navy);
+  }
+  .issuer-name { font-size: 17px; letter-spacing: .2px; color: var(--navy); font-weight: 800; margin: 0 0 5px; }
+  .issuer-line { margin: 2px 0; }
+  .optional-line { color: var(--muted); }
+  .doc-title-area { text-align: right; }
+  .doc-title { margin: 0 0 7px; color: var(--navy); font-size: 26px; letter-spacing: .8px; font-weight: 800; }
+  .doc-subtitle { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+  .invoice-number { margin-top: 9px; font-weight: 700; }
+  .section { margin-top: 16px; }
+  .draft-warning { display: none; margin: 12px 0; padding: 8px 10px; border: 1px solid #B96B14; background: var(--warning-bg); color: #7B4108; font-weight: 800; font-size: 11px; }
+  .section-heading {
+    margin: 0 0 7px;
+    padding: 6px 8px;
+    color: var(--navy);
+    background: var(--pale);
+    border-left: 3px solid var(--blue);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .45px;
+  }
+  .metadata-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; }
+  .client-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 7px 14px; }
+  .field { min-width: 0; }
+  .field label, .small-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .3px; font-weight: 700; }
+  .field input, .field select, .field textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 5px;
+    border: 1px solid #d8dee5;
+    border-radius: 2px;
+    color: var(--ink);
+    background: #fff;
+    font: inherit;
+    line-height: 1.3;
+  }
+  .field textarea { resize: vertical; min-height: 35px; }
+  input::placeholder, textarea::placeholder { color: #8b95a2; opacity: 1; }
+  .client-card { border: 1px solid var(--border); padding: 9px; }
+  .transaction-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .table-wrap { width: 100%; overflow: visible; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead { display: table-header-group; }
+  th { background: var(--navy); color: #fff; font-weight: 700; text-align: left; padding: 7px 5px; font-size: 9px; line-height: 1.25; }
+  td { border: 1px solid var(--border); padding: 5px 4px; vertical-align: top; }
+  td input, td select, td textarea { width: 100%; min-width: 0; border: 1px solid transparent; border-radius: 2px; padding: 3px 2px; background: transparent; color: var(--ink); font: inherit; line-height: 1.25; }
+  td input:focus, td select:focus, td textarea:focus { border-color: #7897c5; background: #fff; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .line-total { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .remove-cell { width: 25px; text-align: center; }
+  .remove-row { border: 0; background: transparent; color: #8a2730; padding: 0 2px; font-size: 15px; }
+  .table-footnote { margin: 5px 0 0; color: var(--muted); font-size: 9px; }
+  .totals-payment { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; margin-top: 15px; }
+  .totals { border: 1px solid var(--border); }
+  .totals-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid #e5e9ee; }
+  .totals-row:last-child { border-bottom: 0; }
+  .totals-row strong, .money { font-variant-numeric: tabular-nums; text-align: right; }
+  .totals-row.total { background: var(--pale); color: var(--navy); font-size: 14px; font-weight: 800; border-top: 2px solid var(--navy); }
+  .totals-row.total strong { font-size: 16px; }
+  .totals-row.pending { font-weight: 800; }
+  .amount-input { width: 104px; max-width: 42%; border: 1px solid #d8dee5; border-radius: 2px; padding: 4px 5px; text-align: right; font: inherit; }
+  .tax-summary { margin-bottom: 8px; }
+  .tax-summary th { padding: 5px 4px; }
+  .tax-summary td { padding: 5px 4px; font-variant-numeric: tabular-nums; }
+  .notes-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  .legal-clause { margin: 0; padding: 8px 9px; border: 1px solid var(--border); color: #374151; font-size: 10px; }
+  .legal-clause strong { color: var(--navy); }
+  .payment-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .footer { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 7px; font-size: 9px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
+  .mode-rebu, .mode-general, .doc-rectificativa { display: none; }
+  body[data-mode="rebu"] .mode-rebu { display: block; }
+  body[data-mode="general"] .mode-general { display: block; }
+  body[data-mode="rebu"] .col-general { display: none; }
+  body[data-mode="general"] .col-rebu { display: none; }
+  body[data-mode="rebu"] .tax-summary { display: none; }
+  body[data-mode="general"] .rebu-only-row { display: none; }
+  body[data-mode="rebu"] .general-only-row { display: none; }
+  body[data-doctype="rectificativa"] .doc-rectificativa { display: block; }
+  .internal-notes h2 { color: var(--navy); font-size: 14px; margin: 0 0 8px; }
+  .internal-notes ul { margin: 5px 0 8px; padding-left: 18px; }
+  .internal-notes li { margin: 3px 0; }
+  .internal-notes a { color: var(--blue); overflow-wrap: anywhere; }
+  .muted { color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+  @page { size: A4; margin: 0; }
+  @media print {
+    html, body { width: 210mm; background: #fff; margin: 0; padding: 0; }
+    body { font-size: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .toolbar, .internal-notes, .remove-cell, .screen-only, .remove-row { display: none !important; }
+    .invoice { width: 210mm; min-height: 297mm; margin: 0; padding: 13mm 12mm 11mm; box-shadow: none; }
+    .field input, .field select, .field textarea, td input, td select, td textarea, .amount-input { border-color: transparent !important; background: transparent !important; padding-left: 0; padding-right: 0; }
+    .field label, .small-label { color: #48515c; }
+    .section, .totals-payment, .notes-grid { break-inside: avoid; }
+    tr { break-inside: avoid; }
+    .invoice-number input { text-align: right; }
+    .remove-cell { display: none !important; }
+    .line-total, .num, .totals-row strong { white-space: nowrap; }
+    .legal-clause { break-inside: avoid; }
+  }
+  @media screen and (max-width: 900px) {
+    .toolbar, .internal-notes { margin: 10px; }
+    .invoice { width: 100%; min-height: 0; padding: 20px 16px; }
+    .toolbar-grid { grid-template-columns: 1fr; }
+  }
+  @media screen and (max-width: 560px) {
+    .header, .totals-payment, .notes-grid { grid-template-columns: 1fr; }
+    .doc-title-area { text-align: left; }
+    .metadata-grid, .client-grid { grid-template-columns: 1fr 1fr; }
+    .table-wrap { overflow-x: auto; }
+    table { min-width: 690px; }
+    .invoice { overflow: hidden; }
+  }
+</style>
+</head>
+<body data-mode="rebu" data-doctype="simplificada">
+<section class="toolbar" aria-label="Controles de la plantilla">
+  <h1>Plantilla reutilizable de factura</h1>
+  <p>Selecciona la variante fiscal antes de completar la factura. Abre este archivo en un navegador moderno; los campos son editables y puedes imprimir o guardar como PDF.</p>
+  <div class="toolbar-grid">
+    <div class="control">
+      <label for="modeSelect">Modalidad fiscal</label>
+      <select id="modeSelect">
+        <option value="">Seleccionar modalidad…</option>
+        <option value="rebu" selected="">REBU — IVA incluido, sin cuota separada</option>
+        <option value="general">Régimen general — desglose de IVA</option>
+      </select>
+    </div>
+    <div class="control">
+      <label for="docTypeSelect">Tipo de documento</label>
+      <select id="docTypeSelect">
+        <option value="completa">Factura completa</option>
+        <option value="simplificada" selected="">Factura simplificada (revisar requisitos)</option>
+        <option value="rectificativa">Factura rectificativa</option>
+      </select>
+    </div>
+    <div class="control">
+      <label for="languageSelect">Idioma visual</label>
+      <select id="languageSelect" disabled="">
+        <option selected="">Español</option>
+      </select>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" id="addLineBtn">+ Añadir artículo</button>
+    <button type="button" id="saveHtmlBtn" class="secondary">Guardar copia editable HTML</button>
+    <button type="button" id="printBtn">Imprimir / Guardar PDF</button>
+    <button type="button" id="resetBtn" class="secondary">Vaciar datos variables</button>
+  </div>
+  <div class="notice" id="modeNotice">REBU seleccionado. Comprueba que la operación cumple los requisitos legales del régimen antes de emitir la factura.</div>
+</section>
+
+<main class="invoice" id="invoice">
+  <header class="header">
+    <div class="issuer">
+      <p class="issuer-name">Daniel Rodríguez del Río</p>
+      <p class="issuer-line"><strong>NIF:</strong> 00000000T</p>
+      <p class="issuer-line">Calle Ejemplo, 1</p>
+      <p class="issuer-line">00000 Ciudad, Provincia, España</p>
+      <p class="issuer-line optional-line">[NOMBRE_COMERCIAL, si procede]</p>
+      <p class="issuer-line optional-line">[EMAIL] · [TELEFONO]</p>
+    </div>
+    <div class="doc-title-area">
+      <p class="doc-title" id="documentTitle">FACTURA SIMPLIFICADA</p>
+      <div class="doc-subtitle" id="documentSubtitle">Régimen especial de los bienes usados</div>
+      <div class="invoice-number field">
+        <label for="invoiceNumber">Número / serie</label>
+        <input id="invoiceNumber" type="text" placeholder="[F-AAAA-XXX]" aria-label="Número y serie de factura" value="">
+      </div>
+      <div class="field" style="margin-top:6px;">
+        <label for="issueDate">Fecha de expedición</label>
+        <input id="issueDate" type="text" placeholder="[DD/MM/AAAA]" value="">
+      </div>
+    </div>
+  </header>
+
+  <div class="draft-warning" id="printDraftBanner">BORRADOR — quedan datos o validaciones pendientes. No emitir como factura final.</div>
+
+  <section class="section">
+    <h2 class="section-heading">Datos de la operación</h2>
+    <div class="metadata-grid">
+      <div class="field"><label for="operationDate">Fecha de operación (si difiere)</label><input id="operationDate" type="text" placeholder="[DD/MM/AAAA]" value="29/09/2026"></div>
+      <div class="field"><label for="platform">Plataforma / canal</label><input id="platform" type="text" placeholder="[Vinted / Wallapop / otra]" value="Vinted"></div>
+      <div class="field"><label for="transactionId">ID de transacción</label><input id="transactionId" type="text" placeholder="[ID_TRANSACCION]" value="923"></div>
+      <div class="field"><label for="orderRef">Pedido / referencia comercial</label><input id="orderRef" type="text" placeholder="[REFERENCIA_PEDIDO]" value="0194"></div>
+      <div class="field"><label for="currency">Moneda</label><input id="currency" type="text" value="EUR (€)" readonly=""></div>
+      <div class="field"><label for="paymentMethod">Método de pago</label><input id="paymentMethod" type="text" placeholder="[METODO_DE_PAGO]" value="Transferencia"></div>
+    </div>
+  </section>
+
+  <section class="section doc-rectificativa" id="rectificativeBlock">
+    <h2 class="section-heading">Datos de rectificación — cumplimentar cuando proceda</h2>
+    <div class="metadata-grid">
+      <div class="field"><label for="originalInvoice">Factura rectificada</label><input id="originalInvoice" type="text" placeholder="[SERIE Y NÚMERO ORIGINAL]" value=""></div>
+      <div class="field"><label for="rectificationCause">Causa de rectificación</label><input id="rectificationCause" type="text" placeholder="[MOTIVO]" value=""></div>
+      <div class="field"><label for="rectificationAmounts">Importes / datos rectificados</label><input id="rectificationAmounts" type="text" placeholder="[DETALLE DE LA RECTIFICACIÓN]" value=""></div>
+    </div>
+    <p class="table-footnote">No sustituyas la factura original: conserva su referencia y revisa los requisitos específicos de la rectificativa.</p>
+  </section>
+
+  <section class="section">
+    <h2 class="section-heading">Datos del destinatario</h2>
+    <div class="client-card">
+      <div class="client-grid">
+        <div class="field"><label for="clientName">Nombre / razón social</label><input id="clientName" type="text" placeholder="[NOMBRE_CLIENTE]" autocomplete="off" value="Prueba"></div>
+        <div class="field"><label for="clientTaxId">NIF / identificación fiscal</label><input id="clientTaxId" type="text" placeholder="[NIF_CLIENTE]" autocomplete="off" value="83529"></div>
+        <div class="field"><label for="clientAddress">Domicilio fiscal</label><input id="clientAddress" type="text" placeholder="[DOMICILIO_CLIENTE]" autocomplete="off" value="Calle"></div>
+        <div class="field"><label for="clientCountry">País</label><input id="clientCountry" type="text" placeholder="[PAIS_CLIENTE]" autocomplete="off" value="Esp"></div>
+        <div class="field"><label for="clientEmail">Correo electrónico (opcional)</label><input id="clientEmail" type="text" placeholder="[EMAIL_CLIENTE]" autocomplete="off" value="prueba@gmial.com"></div>
+        <div class="field"><label for="clientPlatform">Plataforma de compra (si procede)</label><input id="clientPlatform" type="text" placeholder="[PLATAFORMA_CLIENTE]" autocomplete="off" value="Vinted"></div>
+      </div>
+      <div class="transaction-strip">
+        <div class="field"><label for="clientTransaction">ID de transacción</label><input id="clientTransaction" type="text" placeholder="[ID_TRANSACCION]" value="43289"></div>
+        <div class="field"><label for="clientOrder">Referencia de pedido</label><input id="clientOrder" type="text" placeholder="[REFERENCIA_PEDIDO]" value="90382"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-heading">Conceptos facturados</h2>
+    <div class="table-wrap">
+      <table id="itemsTable" aria-label="Líneas de factura">
+        <colgroup>
+          <col style="width: 10%"><col style="width: 31%"><col style="width: 8%">
+          <col class="col-rebu" style="width: 15%;"><col class="col-rebu" style="width: 15%;">
+          <col class="col-general" style="width: 13%; display: none;"><col class="col-general" style="width: 13%; display: none;"><col class="col-general" style="width: 8%; display: none;"><col class="col-general" style="width: 13%; display: none;">
+          <col class="remove-cell" style="width: 25px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Descripción del artículo</th>
+            <th class="num">Cant.</th>
+            <th class="col-rebu num" style="">Precio unitario<br>(IVA incluido)</th>
+            <th class="col-rebu num" style="">Importe</th>
+            <th class="col-general num" style="display: none;">Precio unitario<br>sin IVA</th>
+            <th class="col-general num" style="display: none;">Base línea</th>
+            <th class="col-general num" style="display: none;">IVA</th>
+            <th class="col-general num" style="display: none;">Total línea</th>
+            <th class="remove-cell screen-only" aria-label="Eliminar línea"></th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"><tr class="item-row">
+    <td><input class="item-code" type="text" placeholder="[CÓDIGO]" aria-label="Código de artículo" value="0001"></td>
+    <td><textarea class="item-description" rows="2" placeholder="[DESCRIPCIÓN DEL BIEN]" aria-label="Descripción del artículo">Prueba</textarea></td>
+    <td><input class="item-qty num" type="text" inputmode="decimal" placeholder="[CANT.]" aria-label="Cantidad" value="1"></td>
+    <td class="col-rebu"><input class="item-price-rebu num" type="text" inputmode="decimal" placeholder="[0,00]" aria-label="Precio unitario con IVA incluido" value="120"></td>
+    <td class="col-rebu line-total rebu-line-total">120,00&nbsp;€</td>
+    <td class="col-general" style="display: none;"><input class="item-price-general num" type="text" inputmode="decimal" placeholder="[0,00]" aria-label="Precio unitario sin IVA" value=""></td>
+    <td class="col-general num general-line-base" style="display: none;">—</td>
+    <td class="col-general" style="display: none;"><select class="item-rate" aria-label="Tipo de IVA"><option value="" selected="">[IVA]</option><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option><option value="0">0 % (revisar tratamiento)</option><option value="custom">Otro tipo…</option></select><input class="item-custom-rate" type="text" inputmode="decimal" placeholder="[% otro]" aria-label="Otro tipo de IVA" hidden="" value=""></td>
+    <td class="col-general line-total general-line-total" style="display: none;">—</td>
+    <td class="remove-cell screen-only"><button type="button" class="remove-row" aria-label="Eliminar esta línea" title="Eliminar línea">×</button></td>
+  </tr></tbody>
+      </table>
+    </div>
+    <p class="table-footnote mode-rebu">En REBU, los precios son importes comerciales con el IVA comprendido cuando corresponda. No se muestra la base ni la cuota de IVA por separado.</p>
+    <p class="table-footnote mode-general">En régimen general, introduce el precio unitario sin IVA y selecciona el tipo ya validado para cada línea. Un tipo del 0 % no significa por sí mismo que la operación esté exenta o no sujeta.</p>
+    <p class="table-footnote">Describe los bienes con suficiente precisión. Puedes incluir marca, modelo, estado, lote o referencia directamente en la descripción.</p>
+  </section>
+
+  <section class="totals-payment">
+    <div>
+      <h2 class="section-heading">Pago y referencias</h2>
+      <div class="payment-fields">
+        <div class="field"><label for="paymentStatus">Estado del pago</label><select id="paymentStatus"><option value="">[SELECCIONAR]</option><option selected="">Pagada</option><option>Pendiente</option><option>Parcialmente pagada</option></select></div>
+        <div class="field"><label for="dueDate">Vencimiento (si procede)</label><input id="dueDate" type="text" placeholder="[DD/MM/AAAA]" value="09/09/2026"></div>
+        <div class="field"><label for="paymentReference">Referencia del pago</label><input id="paymentReference" type="text" placeholder="[REFERENCIA_PAGO]" value="412349"></div>
+        <div class="field"><label for="iban">IBAN (opcional, si lo facilitas)</label><input id="iban" type="text" placeholder="[IBAN]" value=""></div>
+      </div>
+    </div>
+    <div>
+      <h2 class="section-heading">Resumen de importes</h2>
+      <table class="tax-summary" id="taxSummary" style="display: none;">
+        <thead><tr><th>Tipo</th><th class="num">Base</th><th class="num">IVA</th></tr></thead>
+        <tbody id="taxSummaryBody"><tr><td colspan="3" class="muted">Selecciona régimen general y configura el IVA de cada línea.</td></tr></tbody>
+      </table>
+      <div class="totals" id="rebuTotals" style="">
+        <div class="totals-row"><span>Subtotal comercial</span><strong id="rebuSubtotal">120,00&nbsp;€</strong></div>
+        <div class="totals-row"><span>Descuento</span><span><input class="amount-input" id="globalDiscount" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Descuento de factura en euros" value=""></span></div>
+        <div class="totals-row"><span>Gastos repercutidos (tratamiento validado)</span><span><input class="amount-input" id="extraCharges" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Gastos repercutidos en euros" value=""></span></div>
+        <div class="totals-row total"><span>Total de la operación</span><strong id="rebuTotal">120,00&nbsp;€</strong></div>
+        <div class="totals-row"><span>Importe ya abonado</span><span><input class="amount-input" id="amountPaidRebu" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Importe abonado" value=""></span></div>
+        <div class="totals-row pending"><span>Pendiente de pago</span><strong id="rebuPending">120,00&nbsp;€</strong></div>
+      </div>
+      <div class="totals" id="generalTotals" style="display: none;">
+        <div class="totals-row"><span>Base imponible total</span><strong id="generalBase">—</strong></div>
+        <div class="totals-row"><span>Total de IVA</span><strong id="generalVat">—</strong></div>
+        <div class="totals-row"><span>Descuento global (prorrateado entre bases)</span><span><input class="amount-input" id="generalDiscount" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Descuento global del régimen general" value=""></span></div>
+        <div class="totals-row"><span>Descuento aplicado</span><strong id="generalDiscountDisplay">—</strong></div>
+        <div class="totals-row"><span>Gastos fuera de líneas</span><span><input class="amount-input" id="generalExtraCharges" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Gastos no incluidos en líneas" value=""></span></div>
+        <div class="totals-row total"><span>Total de la factura</span><strong id="generalTotal">—</strong></div>
+        <div class="totals-row"><span>Importe ya abonado</span><span><input class="amount-input" id="amountPaidGeneral" type="text" inputmode="decimal" placeholder="0,00 €" aria-label="Importe abonado" value=""></span></div>
+        <div class="totals-row pending"><span>Pendiente de pago</span><strong id="generalPending">—</strong></div>
+      </div>
+      <p class="table-footnote" id="calculationNotice">REBU: no se muestra base imponible ni cuota de IVA por separado. Verifica la elegibilidad de la operación y el importe facturado.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-heading">Observaciones y menciones fiscales</h2>
+    <div class="notes-grid">
+      <div class="field"><label for="observations">Observaciones</label><textarea id="observations" placeholder="[OBSERVACIONES]">adsasdfa</textarea></div>
+      <div class="mode-rebu legal-clause" id="rebuClause"><strong>Régimen especial de los bienes usados (REBU).</strong><br>«Régimen especial de los bienes usados (REBU). Operación no deducible según el art. 138 de la Ley 37/1992 del IVA. IVA incluido en el precio.»<br><span class="muted">Comprueba que la mención y la cláusula son adecuadas a la operación concreta.</span></div>
+      <div class="mode-general legal-clause"><strong>Régimen general del IVA.</strong><br>Se muestra el desglose fiscal correspondiente en el resumen de la factura. No se incluye por defecto la cláusula REBU.</div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>Documento generado desde una plantilla editable. Conserva la factura emitida y sus registros de soporte.</span>
+    <span id="footerMode">Modalidad fiscal: REBU</span>
+  </footer>
+</main>
+
+<section class="internal-notes">
+  <h2>Notas de uso y límites de esta plantilla (no se imprimen)</h2>
+  <ul>
+    <li><strong>REBU:</strong> selecciónalo solo tras confirmar que la adquisición y la reventa cumplen los requisitos del régimen. La factura incorpora la mención «Régimen especial de los bienes usados» y no separa una cuota de IVA.</li>
+    <li><strong>Régimen general:</strong> el tipo de IVA debe seleccionarse para cada línea tras verificar la operación. Si hay descuentos globales, esta plantilla los distribuye proporcionalmente entre las bases; comprueba que ese método corresponde al caso real.</li>
+    <li><strong>Entradas y servicios intermediados:</strong> no asignes automáticamente un tipo de IVA por utilizar una plataforma concreta. Valida si se transmite un derecho de acceso, se presta intermediación u otra operación.</li>
+    <li><strong>Gastos adicionales en régimen general:</strong> añádelos como línea con su tratamiento fiscal correcto. El campo de gastos fuera de líneas bloquea el total automático mientras tenga importe, para evitar tratarlos como si nunca afectaran a la base.</li>
+    <li><strong>Documento:</strong> elegir «simplificada» no confirma que puedas emitirla en ese caso. La numeración debe ser correlativa dentro de su serie. Para una rectificativa, identifica la original y describe la causa.</li>
+    <li><strong>Conservación:</strong> usa «Guardar copia editable HTML» para guardar los campos cumplimentados en otro archivo. Antes de emitir, revisa la vista de impresión, la moneda, los redondeos y todos los datos legales.</li>
+    <li><strong>Importante:</strong> este HTML es una plantilla visual con cálculos auxiliares; no es un sistema informático de facturación certificado ni acredita cumplimiento de VERI*FACTU, de los requisitos técnicos de conservación/integridad ni de la factura electrónica B2B.</li>
+  </ul>
+  <p><strong>Validación normativa de referencia: 09/10/2026.</strong> Fuentes oficiales para revisar antes de uso real:</p>
+  <ul>
+    <li><a href="https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740">Ley 37/1992 del IVA (BOE)</a></li>
+    <li><a href="https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696">Real Decreto 1619/2012, Reglamento de facturación (BOE; texto consolidado actualizado a 31/03/2026)</a></li>
+    <li><a href="https://www.boe.es/buscar/act.php?id=BOE-A-2023-24840">Real Decreto 1007/2023, sistemas informáticos de facturación (BOE)</a></li>
+    <li><a href="https://www.boe.es/eli/es/rdl/2025/12/02/15">Real Decreto-ley 15/2025, plazos de adaptación de sistemas informáticos de facturación (BOE)</a></li>
+    <li><a href="https://www.boe.es/eli/es/rd/2026/03/25/238/con">Real Decreto 238/2026, factura electrónica obligatoria B2B (BOE)</a></li>
+  </ul>
+  <p class="muted">Los calendarios de los sistemas informáticos de facturación y de la factura electrónica B2B son distintos. Verifica el ámbito subjetivo y la entrada en aplicación de cada obligación antes de elegir herramientas definitivas.</p>
+</section>
+
+<template id="itemRowTemplate">
+  <tr class="item-row">
+    <td><input class="item-code" type="text" placeholder="[CÓDIGO]" aria-label="Código de artículo"></td>
+    <td><textarea class="item-description" rows="2" placeholder="[DESCRIPCIÓN DEL BIEN]" aria-label="Descripción del artículo"></textarea></td>
+    <td><input class="item-qty num" type="text" inputmode="decimal" placeholder="[CANT.]" aria-label="Cantidad"></td>
+    <td class="col-rebu"><input class="item-price-rebu num" type="text" inputmode="decimal" placeholder="[0,00]" aria-label="Precio unitario con IVA incluido"></td>
+    <td class="col-rebu line-total rebu-line-total">—</td>
+    <td class="col-general"><input class="item-price-general num" type="text" inputmode="decimal" placeholder="[0,00]" aria-label="Precio unitario sin IVA"></td>
+    <td class="col-general num general-line-base">—</td>
+    <td class="col-general"><select class="item-rate" aria-label="Tipo de IVA"><option value="">[IVA]</option><option value="21">21 %</option><option value="10">10 %</option><option value="4">4 %</option><option value="0">0 % (revisar tratamiento)</option><option value="custom">Otro tipo…</option></select><input class="item-custom-rate" type="text" inputmode="decimal" placeholder="[% otro]" aria-label="Otro tipo de IVA" hidden=""></td>
+    <td class="col-general line-total general-line-total">—</td>
+    <td class="remove-cell screen-only"><button type="button" class="remove-row" aria-label="Eliminar esta línea" title="Eliminar línea">×</button></td>
+  </tr>
+</template>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const money = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+  const numberFmt = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const modeSelect = $('#modeSelect');
+  const docTypeSelect = $('#docTypeSelect');
+  const itemsBody = $('#itemsBody');
+  const rowTemplate = $('#itemRowTemplate');
+
+  function parseAmount(value) {
+    if (value === null || value === undefined) return null;
+    let s = String(value).trim().replace(/\s|€/g, '');
+    if (!s) return null;
+    if (s.includes(',')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      const dots = (s.match(/\./g) || []).length;
+      if (dots > 1) s = s.replace(/\./g, '');
+      else if (dots === 1 && !/\.\d{1,2}$/.test(s)) s = s.replace(/\./g, '');
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+  function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  function fmtMoney(n) { return Number.isFinite(n) ? money.format(round2(n)) : '—'; }
+  function fmtNum(n) { return Number.isFinite(n) ? numberFmt.format(n) : '—'; }
+  function val(id) { return $('#' + id).value; }
+  function setText(id, text) { $('#' + id).textContent = text; }
+  function setModeNotice(message, isWarning = false) {
+    const el = $('#modeNotice');
+    el.textContent = message;
+    el.classList.toggle('warning', isWarning);
+  }
+  function bindRow(row) {
+    const rateSelect = $('.item-rate', row);
+    const customRate = $('.item-custom-rate', row);
+    rateSelect.addEventListener('change', () => {
+      customRate.hidden = rateSelect.value !== 'custom';
+      calculate();
+    });
+    customRate.addEventListener('input', calculate);
+    $$('.item-code, .item-description, .item-qty, .item-price-rebu, .item-price-general', row).forEach(el => el.addEventListener('input', calculate));
+    $('.remove-row', row).addEventListener('click', () => {
+      row.remove();
+      if (!$$('.item-row', itemsBody).length) addRow();
+      calculate();
+    });
+  }
+  function addRow() {
+    const row = rowTemplate.content.firstElementChild.cloneNode(true);
+    bindRow(row);
+    itemsBody.appendChild(row);
+    updateColumnVisibility();
+    calculate();
+  }
+  function readRows() {
+    return $$('.item-row', itemsBody).map((row) => {
+      const qty = parseAmount($('.item-qty', row).value);
+      const priceRebu = parseAmount($('.item-price-rebu', row).value);
+      const priceGeneral = parseAmount($('.item-price-general', row).value);
+      const rateSelect = $('.item-rate', row).value;
+      const customRate = parseAmount($('.item-custom-rate', row).value);
+      let rate = null;
+      if (rateSelect === 'custom') rate = customRate;
+      else if (rateSelect !== '') rate = Number(rateSelect);
+      const hasQty = qty !== null && qty > 0;
+      const price = modeSelect.value === 'rebu' ? priceRebu : priceGeneral;
+      const hasPrice = price !== null && price >= 0;
+      const active = hasQty && hasPrice;
+      const baseRaw = active ? round2(qty * price) : null;
+      const rateValid = rate !== null && rate >= 0 && rate <= 100;
+      return { row, qty, price, baseRaw, active, rate, rateValid, rateSelect };
+    });
+  }
+  function updateColumnVisibility() {
+    document.body.dataset.mode = modeSelect.value;
+    document.body.dataset.doctype = docTypeSelect.value;
+    $$('.col-rebu').forEach(el => { el.style.display = modeSelect.value === 'general' ? 'none' : ''; });
+    $$('.col-general').forEach(el => { el.style.display = modeSelect.value === 'rebu' ? 'none' : ''; });
+    // En modo no elegido se ocultan ambas estructuras de precio para evitar que parezca validado un régimen.
+    if (!modeSelect.value) {
+      $$('.col-rebu, .col-general').forEach(el => { el.style.display = 'none'; });
+    }
+    $('#documentTitle').textContent = docTypeSelect.value === 'rectificativa' ? 'FACTURA RECTIFICATIVA' : (docTypeSelect.value === 'simplificada' ? 'FACTURA SIMPLIFICADA' : 'FACTURA');
+    $('#documentSubtitle').textContent = modeSelect.value === 'rebu' ? 'Régimen especial de los bienes usados' : (modeSelect.value === 'general' ? 'Régimen general del IVA' : 'Documento mercantil');
+    setText('footerMode', modeSelect.value === 'rebu' ? 'Modalidad fiscal: REBU' : (modeSelect.value === 'general' ? 'Modalidad fiscal: régimen general' : 'Modalidad fiscal: pendiente de selección'));
+    $('#rebuTotals').style.display = modeSelect.value === 'rebu' ? '' : 'none';
+    $('#generalTotals').style.display = modeSelect.value === 'general' ? '' : 'none';
+    $('#taxSummary').style.display = modeSelect.value === 'general' ? '' : 'none';
+    calculate();
+  }
+  function calculate() {
+    const mode = modeSelect.value;
+    const rows = readRows();
+    const activeRows = rows.filter(r => r.active);
+    const discountVal = (modeSelect.value === 'general' ? parseAmount($('#generalDiscount').value) : parseAmount($('#globalDiscount').value)) || 0;
+    const chargesRebu = parseAmount($('#extraCharges').value) || 0;
+    const chargesGeneral = parseAmount($('#generalExtraCharges').value) || 0;
+    const paidRebu = parseAmount($('#amountPaidRebu').value) || 0;
+    const paidGeneral = parseAmount($('#amountPaidGeneral').value) || 0;
+    const warnings = [];
+    const incompleteRows = rows.some(r => {
+      const hasContent = Boolean(
+        $('.item-code', r.row).value.trim() ||
+        $('.item-description', r.row).value.trim() ||
+        $('.item-qty', r.row).value.trim() ||
+        (mode === 'rebu' ? $('.item-price-rebu', r.row).value.trim() : $('.item-price-general', r.row).value.trim()) ||
+        (mode === 'general' && ($('.item-rate', r.row).value || $('.item-custom-rate', r.row).value.trim()))
+      );
+      return hasContent && !r.active;
+    });
+    if (incompleteRows) warnings.push('Hay una línea parcialmente cumplimentada: completa cantidad y precio o elimina esa línea.');
+
+    rows.forEach(r => {
+      if (mode === 'rebu') {
+        $('.rebu-line-total', r.row).textContent = r.active ? fmtMoney(r.baseRaw) : '—';
+      } else if (mode === 'general') {
+        const baseCell = $('.general-line-base', r.row);
+        const totalCell = $('.general-line-total', r.row);
+        baseCell.textContent = r.active ? fmtMoney(r.baseRaw) : '—';
+        if (r.active && r.rateValid) totalCell.textContent = 'Pendiente';
+        else totalCell.textContent = r.active ? 'IVA pendiente' : '—';
+      } else {
+        $('.rebu-line-total', r.row).textContent = '—';
+        $('.general-line-base', r.row).textContent = '—';
+        $('.general-line-total', r.row).textContent = '—';
+      }
+    });
+
+    if (!mode) {
+      setText('rebuSubtotal', '—'); setText('rebuTotal', '—'); setText('rebuPending', '—');
+      setText('generalBase', '—'); setText('generalVat', '—'); setText('generalDiscountDisplay', '—'); setText('generalTotal', '—'); setText('generalPending', '—');
+      setText('calculationNotice', 'Selecciona una modalidad fiscal antes de calcular importes.');
+      setModeNotice('Antes de emitir: confirma la modalidad fiscal, el tipo de factura, la identificación del destinatario cuando sea exigible, la numeración correlativa y el tratamiento de cada concepto. No se asigna automáticamente un régimen ni un tipo de IVA.', true);
+      return;
+    }
+    if (!activeRows.length) warnings.push('Añade al menos una línea con cantidad y precio válidos.');
+
+    if (mode === 'rebu') {
+      const subtotal = round2(activeRows.reduce((sum, r) => sum + r.baseRaw, 0));
+      if (discountVal < 0 || chargesRebu < 0 || paidRebu < 0) warnings.push('Los descuentos, gastos y pagos no pueden ser negativos.');
+      if (discountVal > subtotal) warnings.push('El descuento supera el subtotal comercial. Corrige el importe.');
+      const valid = activeRows.length > 0 && !incompleteRows && discountVal <= subtotal && discountVal >= 0 && chargesRebu >= 0 && paidRebu >= 0;
+      const total = valid ? round2(subtotal - discountVal + chargesRebu) : null;
+      setText('rebuSubtotal', fmtMoney(subtotal));
+      setText('rebuTotal', total === null ? 'Revisar datos' : fmtMoney(total));
+      setText('rebuPending', total === null ? '—' : fmtMoney(Math.max(0, round2(total - paidRebu))));
+      if (chargesRebu > 0) warnings.push('Confirma que los gastos repercutidos pueden añadirse de esta forma y que su tratamiento es correcto.');
+      if (paidRebu > (total ?? 0)) warnings.push('El importe abonado supera el total de la operación.');
+      setText('calculationNotice', warnings.length ? warnings.join(' ') : 'REBU: no se muestra base imponible ni cuota de IVA por separado. Verifica la elegibilidad de la operación y el importe facturado.');
+      setModeNotice(warnings.length ? warnings.join(' ') : 'REBU seleccionado. Comprueba que la operación cumple los requisitos legales del régimen antes de emitir la factura.', warnings.length > 0);
+      return;
+    }
+
+    // Régimen general: exige un tipo confirmado para cada línea con importe; si falta, bloquea el total final.
+    const missingRates = activeRows.some(r => !r.rateValid);
+    const hasInvalidRates = activeRows.some(r => r.rateValid && (r.rate < 0 || r.rate > 100));
+    if (missingRates) warnings.push('Selecciona y valida el IVA de cada línea con importe. No se calculará el total hasta completar los tipos.');
+    if (hasInvalidRates) warnings.push('Hay un tipo de IVA inválido; debe estar entre 0 % y 100 %.');
+    if (discountVal < 0 || chargesGeneral < 0 || paidGeneral < 0) warnings.push('Los descuentos, gastos y pagos no pueden ser negativos.');
+    if (chargesGeneral > 0) warnings.push('Hay gastos fuera de las líneas. Añádelos como línea con su IVA correspondiente o valida previamente su tratamiento fiscal.');
+    if (activeRows.some(r => r.rate === 0 && r.rateValid)) warnings.push('Revisa el tratamiento del 0 %: no implica automáticamente exención o no sujeción.');
+
+    const rawBase = round2(activeRows.reduce((sum, r) => sum + r.baseRaw, 0));
+    if (discountVal > rawBase) warnings.push('El descuento supera la suma de las bases de línea. Corrige el importe.');
+    const computable = activeRows.length > 0 && !incompleteRows && !missingRates && !hasInvalidRates && discountVal >= 0 && discountVal <= rawBase && chargesGeneral === 0 && paidGeneral >= 0;
+    let baseTotal = null, vatTotal = null, grandTotal = null;
+    let groups = new Map();
+    if (computable) {
+      const discountRatio = rawBase > 0 ? discountVal / rawBase : 0;
+      activeRows.forEach(r => {
+        const adjustedBase = round2(r.baseRaw * (1 - discountRatio));
+        const lineVat = round2(adjustedBase * r.rate / 100);
+        const lineTotal = round2(adjustedBase + lineVat);
+        $('.general-line-base', r.row).textContent = fmtMoney(adjustedBase);
+        $('.general-line-total', r.row).textContent = fmtMoney(lineTotal);
+        if (!groups.has(r.rate)) groups.set(r.rate, { base: 0, vat: 0 });
+        groups.get(r.rate).base = round2(groups.get(r.rate).base + adjustedBase);
+        groups.get(r.rate).vat = round2(groups.get(r.rate).vat + lineVat);
+      });
+      baseTotal = round2(Array.from(groups.values()).reduce((s, g) => s + g.base, 0));
+      vatTotal = round2(Array.from(groups.values()).reduce((s, g) => s + g.vat, 0));
+      grandTotal = round2(baseTotal + vatTotal);
+      if (paidGeneral > grandTotal) warnings.push('El importe abonado supera el total de la factura.');
+    }
+    setText('generalBase', baseTotal === null ? 'Pendiente' : fmtMoney(baseTotal));
+    setText('generalVat', vatTotal === null ? 'Pendiente' : fmtMoney(vatTotal));
+    setText('generalDiscountDisplay', fmtMoney(discountVal));
+    setText('generalTotal', grandTotal === null ? 'Pendiente de validar IVA' : fmtMoney(grandTotal));
+    setText('generalPending', grandTotal === null ? '—' : fmtMoney(Math.max(0, round2(grandTotal - paidGeneral))));
+    const summaryBody = $('#taxSummaryBody');
+    summaryBody.innerHTML = '';
+    if (!computable) {
+      const tr = document.createElement('tr'); const td = document.createElement('td');
+      td.colSpan = 3; td.className = 'muted'; td.textContent = missingRates ? 'IVA pendiente de validación en una o varias líneas.' : 'Completa las líneas y corrige los avisos para obtener el resumen fiscal.';
+      tr.appendChild(td); summaryBody.appendChild(tr);
+    } else {
+      Array.from(groups.entries()).sort((a,b) => b[0] - a[0]).forEach(([rate, g]) => {
+        const tr = document.createElement('tr');
+        [String(numberFmt.format(rate)) + ' %', fmtMoney(g.base), fmtMoney(g.vat)].forEach((v, idx) => {
+          const td = document.createElement('td'); td.textContent = v; if (idx > 0) td.className = 'num'; tr.appendChild(td);
+        });
+        summaryBody.appendChild(tr);
+      });
+      const tr = document.createElement('tr');
+      ['Total', fmtMoney(baseTotal), fmtMoney(vatTotal)].forEach((v, idx) => { const td = document.createElement('td'); td.textContent = v; td.style.fontWeight = '700'; if (idx > 0) td.className = 'num'; tr.appendChild(td); });
+      summaryBody.appendChild(tr);
+    }
+    setText('calculationNotice', warnings.length ? warnings.join(' ') : 'Régimen general: revisa el tipo aplicable por operación. El cálculo redondea las cuotas por línea a dos decimales; contrástalo con tu criterio contable y fiscal.');
+    setModeNotice(warnings.length ? warnings.join(' ') : 'Régimen general seleccionado. Verifica que cada tipo impositivo corresponde a la operación y que los datos obligatorios están completos.', warnings.length > 0);
+  }
+
+  function saveEditableCopy() {
+    calculate();
+    const clone = document.documentElement.cloneNode(true);
+    const originalControls = $$('input, select, textarea');
+    const cloneControls = $$('input, select, textarea', clone);
+    originalControls.forEach((src, i) => {
+      const dst = cloneControls[i];
+      if (!dst) return;
+      if (src.tagName === 'INPUT') {
+        if (src.type === 'checkbox' || src.type === 'radio') dst.checked = src.checked;
+        else dst.setAttribute('value', src.value);
+      } else if (src.tagName === 'TEXTAREA') {
+        dst.textContent = src.value;
+      } else if (src.tagName === 'SELECT') {
+        Array.from(dst.options).forEach((opt, j) => {
+          if (src.options[j]) opt.toggleAttribute('selected', src.options[j].selected);
+          else opt.removeAttribute('selected');
+        });
+      }
+    });
+    const clonedMode = $('#modeSelect', clone);
+    if (clonedMode) clonedMode.value = modeSelect.value;
+    const html = '<!doctype html>\n' + clone.outerHTML;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = 'factura-editable.html';
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  }
+  function resetVariableData() {
+    if (!window.confirm('¿Vaciar los campos variables y las líneas de la plantilla? Los datos fijos del emisor se conservarán.')) return;
+    const keep = new Set(['currency']);
+    $$('input, textarea, select').forEach(el => {
+      if (el.id === 'modeSelect') el.value = '';
+      else if (el.id === 'docTypeSelect') el.value = 'completa';
+      else if (keep.has(el.id)) return;
+      else if (el.matches('.item-rate')) el.value = '';
+      else if (el.matches('.item-custom-rate')) { el.value = ''; el.hidden = true; }
+      else if (el.id === 'paymentStatus') el.value = '';
+      else if (el.id === 'clientCountry') el.value = '';
+      else if (el.hasAttribute('readonly')) return;
+      else el.value = '';
+    });
+    itemsBody.innerHTML = ''; addRow(); updateColumnVisibility(); calculate();
+  }
+
+  modeSelect.addEventListener('change', updateColumnVisibility);
+  docTypeSelect.addEventListener('change', updateColumnVisibility);
+  $('#addLineBtn').addEventListener('click', addRow);
+  $('#printBtn').addEventListener('click', () => {
+    if (!modeSelect.value) {
+      setModeNotice('Selecciona REBU o régimen general antes de imprimir. No se ha iniciado la impresión.', true);
+      modeSelect.focus(); return;
+    }
+    const issues = [];
+    if (!val('invoiceNumber').trim()) issues.push('falta el número/serie de factura');
+    if (!val('issueDate').trim()) issues.push('falta la fecha de expedición');
+    const itemRows = readRows();
+    const activeRows = itemRows.filter(r => r.active);
+    if (!activeRows.length) issues.push('no hay ninguna línea con cantidad y precio');
+    if (activeRows.some(r => !$('.item-description', r.row).value.trim())) issues.push('falta la descripción de uno o más artículos');
+    if (itemRows.some(r => {
+      const hasContent = Boolean($('.item-code', r.row).value.trim() || $('.item-description', r.row).value.trim() || $('.item-qty', r.row).value.trim() || (modeSelect.value === 'rebu' ? $('.item-price-rebu', r.row).value.trim() : $('.item-price-general', r.row).value.trim()));
+      return hasContent && !r.active;
+    })) issues.push('hay una línea parcialmente cumplimentada');
+    if (docTypeSelect.value !== 'simplificada' && (!val('clientName').trim() || !val('clientAddress').trim())) issues.push('faltan nombre/razón social o domicilio del destinatario');
+    if (docTypeSelect.value === 'rectificativa' && (!val('originalInvoice').trim() || !val('rectificationCause').trim())) issues.push('faltan la referencia de la factura original o la causa de rectificación');
+    if (modeSelect.value === 'general' && val('generalTotal').toLowerCase().includes('pendiente')) issues.push('el IVA o el total del régimen general no está validado');
+    if (modeSelect.value === 'rebu' && val('rebuTotal').toLowerCase().includes('revisar')) issues.push('hay importes REBU que necesitan corrección');
+    if (issues.length) {
+      const proceed = window.confirm('La factura tiene datos o comprobaciones pendientes:\n\n• ' + issues.join('\n• ') + '\n\n¿Imprimirla solo como BORRADOR, no como factura final?');
+      if (!proceed) return;
+      $('#printDraftBanner').style.display = 'block';
+      window.print();
+      $('#printDraftBanner').style.display = 'none';
+      return;
+    }
+    $('#printDraftBanner').style.display = 'none';
+    window.print();
+  });
+  $('#saveHtmlBtn').addEventListener('click', saveEditableCopy);
+  $('#resetBtn').addEventListener('click', resetVariableData);
+  ['globalDiscount','extraCharges','generalDiscount','generalExtraCharges','amountPaidRebu','amountPaidGeneral'].forEach(id => $('#' + id).addEventListener('input', calculate));
+  ['invoiceNumber','issueDate','operationDate','platform','transactionId','orderRef','paymentMethod','clientName','clientTaxId','clientAddress','clientCountry','clientEmail','clientPlatform','clientTransaction','clientOrder','paymentStatus','dueDate','paymentReference','iban','observations','originalInvoice','rectificationCause','rectificationAmounts'].forEach(id => {
+    const el = $('#' + id); if (el) el.addEventListener('input', () => {});
+  });
+  if (!$$('.item-row', itemsBody).length) addRow();
+  else $$('.item-row', itemsBody).forEach(bindRow);
+  updateColumnVisibility();
+})();
+</script>
+
+
+</body></html>

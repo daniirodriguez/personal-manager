@@ -1,7 +1,12 @@
 // @nestjs/config se publica solo como módulo ES y Jest no lo carga. Se
 // sustituye por un doble mínimo: así, además, la prueba no lee el archivo .env.
 jest.mock('@nestjs/config', () => {
-  const values: Record<string, string> = { JOBS_SECRET: 'clave-de-prueba' };
+  const values: Record<string, string> = {
+    JOBS_SECRET: 'clave-de-prueba',
+    ISSUER_NAME: 'Emisor de prueba',
+    ISSUER_TAX_ID: '00000000T',
+    ISSUER_ADDRESS: 'Calle Falsa 1',
+  };
   class ConfigService {
     get(key: string): string | undefined {
       return values[key];
@@ -44,6 +49,10 @@ describe('API (e2e, sin servicios externos)', () => {
 
   const product = { id: 'p1', name: 'Producto de prueba' };
   const prisma = {
+    saleInvoice: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     product: {
       findMany: jest.fn().mockResolvedValue([product]),
       findUnique: jest.fn().mockResolvedValue(product),
@@ -318,6 +327,64 @@ describe('API (e2e, sin servicios externos)', () => {
         .send(body)
         .expect(400);
       expect(prisma.product.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('facturas (/invoices)', () => {
+    it.each([
+      ['get', '/invoices'],
+      ['get', '/invoices/issuer'],
+    ] as const)('el invitado no puede leer %s %s', async (method, path) => {
+      await request(app.getHttpServer())
+        [method](path)
+        .set(as('token-guest'))
+        .expect(403);
+    });
+
+    it('sin token → 401', async () => {
+      await request(app.getHttpServer()).get('/invoices/issuer').expect(401);
+    });
+
+    it('el invitado no puede borrar facturas', async () => {
+      await request(app.getHttpServer())
+        .delete('/invoices/i1')
+        .set(as('token-guest'))
+        .expect(403);
+    });
+
+    it('el administrador ve sus datos de emisor', async () => {
+      await request(app.getHttpServer())
+        .get('/invoices/issuer')
+        .set(as('token-admin'))
+        .expect(200)
+        .expect({
+          name: 'Emisor de prueba',
+          taxId: '00000000T',
+          address: 'Calle Falsa 1',
+        });
+    });
+
+    it('rechaza un tipo de factura desconocido o campos de más en el comprador', async () => {
+      await request(app.getHttpServer())
+        .post('/invoices')
+        .set(as('token-admin'))
+        .send({ productId: 'p1', type: 'OTRA' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/invoices')
+        .set(as('token-admin'))
+        .send({
+          productId: 'p1',
+          type: 'COMPLETA',
+          buyer: {
+            name: 'a',
+            taxId: 'b',
+            address: 'c',
+            country: 'd',
+            inventado: 1,
+          },
+        })
+        .expect(400);
     });
   });
 

@@ -29,11 +29,16 @@ function contextFor(request: FakeRequest): ExecutionContext {
 
 function setup(options: {
   isPublic?: boolean;
+  adminOnly?: boolean;
   claims?: TokenClaims | null;
   mfaRoles?: string;
 }) {
   const reflector = {
-    getAllAndOverride: jest.fn().mockReturnValue(options.isPublic ?? false),
+    getAllAndOverride: jest.fn((key: string) =>
+      key === 'adminOnly'
+        ? (options.adminOnly ?? false)
+        : (options.isPublic ?? false),
+    ),
   } as unknown as Reflector;
   const verify = jest.fn().mockResolvedValue(options.claims ?? null);
   const config = { get: () => options.mfaRoles };
@@ -52,6 +57,24 @@ const withRole = (role: unknown, aal = 'aal2'): TokenClaims => ({
 });
 
 describe('SupabaseAuthGuard', () => {
+  describe('rutas solo para administrador', () => {
+    const headers = { authorization: 'Bearer token' };
+
+    it('el invitado no puede ni leer', async () => {
+      const { guard } = setup({ adminOnly: true, claims: withRole('guest') });
+      await expect(
+        guard.canActivate(contextFor({ method: 'GET', headers })),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('el administrador sí', async () => {
+      const { guard } = setup({ adminOnly: true, claims: withRole('admin') });
+      await expect(
+        guard.canActivate(contextFor({ method: 'GET', headers })),
+      ).resolves.toBe(true);
+    });
+  });
+
   it('deja pasar las rutas marcadas como públicas sin mirar el token', async () => {
     const { guard, verify } = setup({ isPublic: true });
     const allowed = await guard.canActivate(

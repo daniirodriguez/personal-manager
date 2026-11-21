@@ -23,10 +23,12 @@ describe('ProductsService purchase taxation', () => {
   let service: ProductsService;
   let prisma: {
     product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+    saleInvoice: { findFirst: jest.Mock };
   };
 
   beforeEach(() => {
     prisma = {
+      saleInvoice: { findFirst: jest.fn().mockResolvedValue(null) },
       product: {
         create: jest
           .fn()
@@ -124,9 +126,11 @@ describe('ProductsService reservation release date', () => {
   let service: ProductsService;
   let prisma: {
     product: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+    saleInvoice: { findFirst: jest.Mock };
   };
   beforeEach(() => {
     prisma = {
+      saleInvoice: { findFirst: jest.fn().mockResolvedValue(null) },
       product: {
         create: jest
           .fn()
@@ -134,14 +138,12 @@ describe('ProductsService reservation release date', () => {
         update: jest
           .fn()
           .mockImplementation(({ data }) => Promise.resolve(data)),
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'reserved',
-            status: 'RESERVA',
-            returnEligible: false,
-            reservationReleaseDate: originalDate,
-          }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'reserved',
+          status: 'RESERVA',
+          returnEligible: false,
+          reservationReleaseDate: originalDate,
+        }),
       },
     };
     service = new ProductsService(prisma as unknown as PrismaService);
@@ -201,10 +203,14 @@ describe('ProductsService reembolso de devoluciones', () => {
     returnWindowDays: null,
   };
   let service: ProductsService;
-  let prisma: { product: { update: jest.Mock; findUnique: jest.Mock } };
+  let prisma: {
+    product: { update: jest.Mock; findUnique: jest.Mock };
+    saleInvoice: { findFirst: jest.Mock };
+  };
 
   const setup = (current: Record<string, unknown>) => {
     prisma = {
+      saleInvoice: { findFirst: jest.fn().mockResolvedValue(null) },
       product: {
         update: jest
           .fn()
@@ -245,5 +251,77 @@ describe('ProductsService reembolso de devoluciones', () => {
     expect(prisma.product.update.mock.calls[0][0].data).not.toHaveProperty(
       'isCollected',
     );
+  });
+});
+
+describe('ProductsService con factura emitida', () => {
+  const sold = {
+    id: 'p-1',
+    status: 'VENDIDO',
+    sellPrice: 150,
+    sellDate: new Date('2026-11-05T00:00:00.000Z'),
+    fiscalRegime: 'REBU',
+    returnEligible: false,
+    receivedDate: null,
+    returnWindowDays: null,
+  };
+  let prisma: {
+    product: { update: jest.Mock; findUnique: jest.Mock; delete: jest.Mock };
+    saleInvoice: { findFirst: jest.Mock };
+  };
+  let service: ProductsService;
+
+  beforeEach(() => {
+    prisma = {
+      saleInvoice: {
+        findFirst: jest.fn().mockResolvedValue({ fullNumber: 'FS-0001' }),
+      },
+      product: {
+        update: jest
+          .fn()
+          .mockImplementation(({ data }) => Promise.resolve(data)),
+        findUnique: jest.fn().mockResolvedValue(sold),
+        delete: jest.fn(),
+      },
+    };
+    service = new ProductsService(prisma as unknown as PrismaService);
+  });
+
+  it.each([
+    ['deshacer la venta', { status: 'DISPONIBLE' as const, sellPrice: null }],
+    ['cambiar el precio', { sellPrice: 140 }],
+    ['cambiar la fecha', { sellDate: '2026-11-06T00:00:00.000Z' }],
+    ['cambiar el régimen', { fiscalRegime: 'GENERAL_21' as const }],
+  ])('no deja %s', async (_, dto) => {
+    await expect(service.update(sold.id, dto)).rejects.toThrow(
+      /factura FS-0001 emitida/,
+    );
+    expect(prisma.product.update).not.toHaveBeenCalled();
+  });
+
+  it('deja guardar la ficha con los mismos datos de venta y otros cambios', async () => {
+    await service.update(sold.id, {
+      name: 'Nombre corregido',
+      status: 'VENDIDO',
+      sellPrice: 150,
+      sellDate: '2026-11-05T00:00:00.000Z',
+      fiscalRegime: 'REBU',
+      isCollected: true,
+    });
+    expect(prisma.product.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('compara la fecha de venta por día (ventas guardadas a las 23:00 UTC)', async () => {
+    prisma.product.findUnique.mockResolvedValue({
+      ...sold,
+      sellDate: new Date('2026-11-05T23:00:00.000Z'),
+    });
+    await service.update(sold.id, { sellDate: '2026-11-05T00:00:00.000Z' });
+    expect(prisma.product.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('no deja borrar el producto', async () => {
+    await expect(service.remove(sold.id)).rejects.toThrow(/FS-0001/);
+    expect(prisma.product.delete).not.toHaveBeenCalled();
   });
 });

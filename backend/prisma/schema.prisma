@@ -8,49 +8,49 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
 model Product {
-  id               String        @id @default(uuid())
-  name             String        // Ejemplo: "Jordan 4 Retro"
-  sku              String
-  size             String
-  purchasePrice    Float         // Obligatorio: Precio de compra
-  additionalPrice  Float?
-  category         String?
-  isPaid           Boolean?
-  isCollected      Boolean       @default(false)
-  facturaUrl       String?
-  
+  id              String   @id @default(uuid())
+  name            String // Ejemplo: "Jordan 4 Retro"
+  sku             String
+  size            String
+  purchasePrice   Float // Obligatorio: Precio de compra
+  additionalPrice Float?
+  category        String?
+  isPaid          Boolean?
+  isCollected     Boolean  @default(false)
+  facturaUrl      String?
+
   // Aquí usamos el Enum que hemos creado abajo
-  status           ProductStatus @default(DISPONIBLE) 
-  
-  location         String    
-  
+  status ProductStatus @default(DISPONIBLE)
+
+  location String
+
   // LOGÍSTICA DE ENTRADA
-  purchaseDate  DateTime  @default(now())
-  supplier         String?
-  inboundCourier   String?   
-  inboundTracking  String?   
+  purchaseDate                DateTime  @default(now())
+  supplier                    String?
+  inboundCourier              String?
+  inboundTracking             String?
   reservationReleaseDate      DateTime? @db.Date
   reservationReminder20SentAt DateTime?
-  
+
   // DATOS DE VENTA Y SALIDA
   sellDate         DateTime?
   sellPlatform     String?
   sellPrice        Float?
-  outboundCourier  String?   
+  outboundCourier  String?
   outboundTracking String?
   accrualDate      DateTime?
 
   // CONTROL DE DEVOLUCIONES
-  returnEligible       Boolean   @default(false)
-  receivedDate         DateTime?
-  returnWindowDays     Int?
-  returnDeadline       DateTime?
+  returnEligible        Boolean   @default(false)
+  receivedDate          DateTime?
+  returnWindowDays      Int?
+  returnDeadline        DateTime?
   returnReminder7SentAt DateTime?
   returnReminder3SentAt DateTime?
 
@@ -63,10 +63,13 @@ model Product {
   purchaseVatRate      Float?
   fiscalRegime         FiscalRegime?
   exportDestination    ExportDestination?
-  
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  saleInvoices SaleInvoice[]
 }
+
 enum PurchaseFiscalRegime {
   REBU
   GENERAL_21
@@ -95,9 +98,69 @@ enum ExportDestination {
 // --- EL ENUM DE ESTADOS ---
 enum ProductStatus {
   DISPONIBLE
-  ENVIO                   // Cuando lo tienes que enviar
-  PENDIENTE               // Vendido pero el dinero aún no ha llegado
-  VENDIDO                 // Dinero en cuenta y proceso cerrado
-  RESERVA                 // Reservas TCG
-  DEVOLUCION              // Devolución en trámite; pendiente de recuperar el importe de compra
+  ENVIO // Cuando lo tienes que enviar
+  PENDIENTE // Vendido pero el dinero aún no ha llegado
+  VENDIDO // Dinero en cuenta y proceso cerrado
+  RESERVA // Reservas TCG
+  DEVOLUCION // Devolución en trámite; pendiente de recuperar el importe de compra
+}
+
+// --- FACTURAS DE VENTA ----------------------------------------------------------
+// Una factura emitida guarda una copia de todos los datos tal como se emitieron;
+// el ERP no la modifica ni la borra. Las correcciones, con rectificativas.
+
+enum InvoiceType {
+  SIMPLIFICADA // particulares y marketplaces, sin datos del comprador (serie FS)
+  COMPLETA // empresas o cuando el comprador la pide (serie FG)
+}
+
+// Contador por serie: el número se asigna dentro de una transacción, así no
+// hay duplicados ni huecos.
+model InvoiceSeries {
+  series     String @id
+  lastNumber Int    @default(0)
+}
+
+model SaleInvoice {
+  id            String      @id @default(uuid())
+  series        String
+  number        Int
+  fullNumber    String      @unique // FS-0001
+  type          InvoiceType
+  issueDate     DateTime    @db.Date
+  operationDate DateTime    @db.Date
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  // Copia de la venta en el momento de emitir
+  description       String
+  sku               String?
+  size              String?
+  quantity          Int                @default(1)
+  total             Float
+  fiscalRegime      FiscalRegime
+  exportDestination ExportDestination?
+  vatRate           Float?
+  baseAmount        Float?
+  vatAmount         Float?
+  paymentMethod     String?
+  platform          String?
+
+  // Comprador (solo facturas completas)
+  buyerName    String?
+  buyerTaxId   String?
+  buyerAddress String?
+  buyerCountry String?
+
+  // Emisor (copia de la configuración al emitir)
+  issuerName    String
+  issuerTaxId   String
+  issuerAddress String
+
+  pdfPath   String? // ruta del PDF en el bucket invoices
+  createdAt DateTime @default(now())
+
+  @@unique([series, number])
+  @@index([productId])
 }

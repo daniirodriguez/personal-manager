@@ -1,0 +1,298 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  ExportDestination,
+  FiscalRegime,
+  InvoiceType,
+  Prisma,
+  Product,
+  SaleInvoice,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { madridCalendarDate } from '../products/reservation-reminders.service';
+import { SOLD_STATUSES } from '../products/sold-statuses';
+import {
+  BuyerDto,
+  IssueBatchDto,
+  IssueInvoiceDto,
+} from './dto/issue-invoice.dto';
+
+const SERIES: Record<InvoiceType, string> = {
+  SIMPLIFICADA: 'FS',
+  COMPLETA: 'FG',
+};
+
+const VAT_RATES: Partial<Record<FiscalRegime, number>> = {
+  GENERAL_21: 21,
+  GENERAL_10: 10,
+};
+
+export interface Issuer {
+  name: string;
+  taxId: string;
+  address: string;
+}
+
+interface IssueRequest {
+  product: Product;
+  type: InvoiceType;
+  fiscalRegime?: FiscalRegime;
+  exportDestination?: ExportDestination;
+  buyer?: BuyerDto;
+}
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export function formatInvoiceNumber(series: string, number: number) {
+  return `${series}-${String(number).padStart(4, '0')}`;
+}
+
+/** Base e IVA de una venta según su régimen. En REBU no se desglosa. */
+export function invoiceAmounts(total: number, regime: FiscalRegime) {
+  if (regime === 'REBU') {
+    return { vatRate: null, baseAmount: null, vatAmount: null };
+  }
+  const rate = VAT_RATES[regime] ?? 0;
+  const base = round2(total / (1 + rate / 100));
+  return { vatRate: rate, baseAmount: base, vatAmount: round2(total - base) };
+}
+
+@Injectable()
+export class InvoicesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** Datos del emisor. Viven en la configuración del servidor, no en el código. */
+  issuer(): Issuer {
+    const get = (key: string) => this.config.get<string>(key)?.trim() || '';
+    const issuer = {
+      name: get('ISSUER_NAME'),
+      taxId: get('ISSUER_TAX_ID'),
+      address: get('ISSUER_ADDRESS'),
+    };
+    const missing = [
+      !issuer.name && 'ISSUER_NAME',
+      !issuer.taxId && 'ISSUER_TAX_ID',
+      !issuer.address && 'ISSUER_ADDRESS',
+    ].filter(Boolean);
+    if (missing.length) {
+      throw new ServiceUnavailableException(
+        `Faltan los datos del emisor en la configuración: ${missing.join(', ')}.`,
+      );
+    }
+    return issuer;
+  }
+
+  list() {
+    return this.prisma.saleInvoice.findMany({
+      orderBy: [{ series: 'asc' }, { number: 'asc' }],
+    });
+  }
+
+  async findOne(id: string) {
+    const invoice = await this.prisma.saleInvoice.findUnique({ where: { id } });
+    if (!invoice) throw new NotFoundException('La factura no existe.');
+    return invoice;
+  }
+
+  async issue(dto: IssueInvoiceDto) {
+    const issuer = this.issuer();
+    return this.prisma.$transaction(async (tx) => {
+      const product = await this.lockProduct(tx, dto.productId);
+      return this.create(tx, issuer, { ...dto, product });
+    });
+  }
+
+  /** Emite facturas simplificadas en orden de fecha de venta. Todas o ninguna. */
+  async issueBatch(dto: IssueBatchDto) {
+    const issuer = this.issuer();
+    const ids = dto.items.map((item) => item.productId);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException('Hay productos repetidos en la lista.');
+    }
+    const regimes = new Map(
+      dto.items.map((i) => [i.productId, i.fiscalRegime]),
+    );
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const products: Product[] = [];
+        for (const id of ids) products.push(await this.lockProduct(tx, id));
+        products.sort(
+          (a, b) =>
+            (a.sellDate?.getTime() ?? 0) - (b.sellDate?.getTime() ?? 0) ||
+            a.id.localeCompare(b.id),
+        );
+        const invoices: SaleInvoice[] = [];
+        for (const product of products) {
+          invoices.push(
+            await this.create(tx, issuer, {
+              product,
+              type: 'SIMPLIFICADA',
+              fiscalRegime: regimes.get(product.id),
+            }),
+          );
+        }
+        return invoices;
+      },
+      { timeout: 60_000 },
+    );
+  }
+
+  /** Ruta del PDF en el bucket. Lleva el id para que un número reutilizado no choque. */
+  static pdfPathFor(invoice: Pick<SaleInvoice, 'id' | 'fullNumber'>) {
+    return `ventas/${invoice.fullNumber}-${invoice.id}.pdf`;
+  }
+
+  /** Guarda la ruta del PDF una sola vez. */
+  async setPdf(id: string, pdfPath: string) {
+    const invoice = await this.findOne(id);
+    if (invoice.pdfPath) {
+      throw new ConflictException(
+        `La factura ${invoice.fullNumber} ya tiene su PDF guardado.`,
+      );
+    }
+    const expected = InvoicesService.pdfPathFor(invoice);
+    if (pdfPath !== expected) {
+      throw new BadRequestException(`La ruta del PDF debe ser ${expected}.`);
+    }
+    return this.prisma.saleInvoice.update({ where: { id }, data: { pdfPath } });
+  }
+
+  /**
+   * Borra una factura (para corregir errores). Si es la última de su serie,
+   * el contador baja y el número se reutiliza; si no, queda un hueco.
+   * El PDF lo borra el frontend con la ruta devuelta.
+   */
+  async remove(id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.saleInvoice.findUnique({ where: { id } });
+      if (!invoice) throw new NotFoundException('La factura no existe.');
+      const [series] = await tx.$queryRaw<{ lastNumber: number }[]>`
+        SELECT "lastNumber" FROM "InvoiceSeries"
+        WHERE series = ${invoice.series} FOR UPDATE`;
+      await tx.saleInvoice.delete({ where: { id } });
+      const wasLast = series?.lastNumber === invoice.number;
+      if (wasLast) {
+        await tx.invoiceSeries.update({
+          where: { series: invoice.series },
+          data: { lastNumber: invoice.number - 1 },
+        });
+      }
+      return {
+        fullNumber: invoice.fullNumber,
+        pdfPath: invoice.pdfPath,
+        numberReused: wasLast,
+        lastNumber: wasLast
+          ? null
+          : formatInvoiceNumber(invoice.series, series?.lastNumber ?? 0),
+      };
+    });
+  }
+
+  /** Bloquea el producto durante la transacción: evita dos facturas a la vez. */
+  private async lockProduct(tx: Prisma.TransactionClient, id: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Product" WHERE id = ${id} FOR UPDATE`;
+    if (!rows.length) throw new NotFoundException('El producto no existe.');
+    return tx.product.findUniqueOrThrow({ where: { id } });
+  }
+
+  private async create(
+    tx: Prisma.TransactionClient,
+    issuer: Issuer,
+    request: IssueRequest,
+  ) {
+    const { product, type, buyer } = request;
+    const label = `«${product.name}»`;
+
+    if (!(SOLD_STATUSES as readonly string[]).includes(product.status)) {
+      throw new BadRequestException(`${label} no está vendido.`);
+    }
+    if (
+      product.sellPrice == null ||
+      product.sellPrice <= 0 ||
+      !product.sellDate
+    ) {
+      throw new BadRequestException(
+        `${label} no tiene precio o fecha de venta.`,
+      );
+    }
+    const existing = await tx.saleInvoice.findFirst({
+      where: { productId: product.id },
+      select: { fullNumber: true },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `${label} ya tiene la factura ${existing.fullNumber}.`,
+      );
+    }
+
+    const regime = request.fiscalRegime ?? product.fiscalRegime;
+    if (!regime) {
+      throw new BadRequestException(
+        `${label} no tiene régimen de venta: indícalo para emitir la factura.`,
+      );
+    }
+    if (regime === 'INTRACOMUNITARIA' && type !== 'COMPLETA') {
+      throw new BadRequestException(
+        `${label}: una entrega intracomunitaria necesita factura completa con el NIF-IVA del comprador.`,
+      );
+    }
+    if (type === 'COMPLETA' && !buyer) {
+      throw new BadRequestException(
+        'La factura completa necesita los datos del comprador.',
+      );
+    }
+    const exportDestination =
+      regime === 'EXPORTACION'
+        ? (request.exportDestination ?? product.exportDestination)
+        : null;
+
+    const series = SERIES[type];
+    const counter = await tx.invoiceSeries.update({
+      where: { series },
+      data: { lastNumber: { increment: 1 } },
+    });
+    const isCash = product.sellPlatform?.trim().toLowerCase() === 'efectivo';
+    const today = madridCalendarDate(new Date());
+
+    return tx.saleInvoice.create({
+      data: {
+        series,
+        number: counter.lastNumber,
+        fullNumber: formatInvoiceNumber(series, counter.lastNumber),
+        type,
+        issueDate: today,
+        operationDate: madridCalendarDate(product.sellDate),
+        productId: product.id,
+        description: product.name,
+        sku: product.sku || null,
+        size: product.size || null,
+        quantity: 1,
+        total: round2(product.sellPrice),
+        fiscalRegime: regime,
+        exportDestination,
+        ...invoiceAmounts(product.sellPrice, regime),
+        paymentMethod: isCash ? 'Efectivo' : 'Plataforma / transferencia',
+        platform: isCash ? null : product.sellPlatform || null,
+        buyerName: type === 'COMPLETA' ? buyer.name.trim() : null,
+        buyerTaxId:
+          type === 'COMPLETA' ? buyer.taxId.trim().toUpperCase() : null,
+        buyerAddress: type === 'COMPLETA' ? buyer.address.trim() : null,
+        buyerCountry: type === 'COMPLETA' ? buyer.country.trim() : null,
+        issuerName: issuer.name,
+        issuerTaxId: issuer.taxId,
+        issuerAddress: issuer.address,
+      },
+    });
+  }
+}

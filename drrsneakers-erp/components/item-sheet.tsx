@@ -10,6 +10,8 @@ import { supabase } from "@/lib/supabase"
 import { apiFetch, describeApiError } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
+import { deleteInvoice, openInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
+import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
 import { Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
@@ -77,6 +79,11 @@ export function ItemSheet({
   // Factura guardada marcada para quitar; se aplica al guardar.
   const [removeFactura, setRemoveFactura] = useState(false)
   const facturaInputRef = useRef<HTMLInputElement>(null)
+  // Factura de venta emitida desde esta ficha (hasta que se recargue la lista).
+  const [issuedInvoice, setIssuedInvoice] = useState<InvoiceSummary | null>(null)
+  const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
+  // Factura borrada desde esta ficha (hasta que se recargue la lista).
+  const [invoiceDeleted, setInvoiceDeleted] = useState(false)
   const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
@@ -119,6 +126,9 @@ export function ItemSheet({
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
       setRemoveFactura(false)
+      setIssuedInvoice(null)
+      setInvoiceDialogOpen(false)
+      setInvoiceDeleted(false)
     } else {
       // Reset para nuevo artículo
       setFormData({
@@ -154,6 +164,33 @@ export function ItemSheet({
   }, [item, open])
 
   const showSellFields = !["DISPONIBLE", "RESERVA", "DEVOLUCION"].includes(formData.status)
+
+  // Una venta con factura emitida no cambia precio, fecha, medio de cobro ni régimen.
+  const saleInvoice: InvoiceSummary | null =
+    issuedInvoice ?? (invoiceDeleted ? null : item?.saleInvoices?.[0] ?? null)
+
+  const handleDeleteInvoice = async () => {
+    if (!saleInvoice) return
+    if (
+      !window.confirm(
+        `¿Borrar la factura ${saleInvoice.fullNumber} y su PDF?\n\nSi es la última de su serie, su número se reutilizará en la siguiente. Si no lo es, quedará un hueco en la numeración.`,
+      )
+    )
+      return
+    try {
+      const note = await deleteInvoice(saleInvoice.id)
+      setIssuedInvoice(null)
+      setInvoiceDeleted(true)
+      alert(note)
+      if (onSaved) onSaved()
+    } catch (err) {
+      alert(`No se ha borrado la factura.\n${err instanceof Error ? err.message : ""}`)
+    }
+  }
+  const saleLocked = isGuest || Boolean(saleInvoice)
+  const canIssueInvoice =
+    !isGuest && isEditing && !saleInvoice &&
+    ["ENVIO", "PENDIENTE", "VENDIDO"].includes(item?.status) && Number(item?.sellPrice) > 0
 
   const returnTrackingEnabled =
   formData.returnEligible && formData.status !== "VENDIDO"
@@ -844,6 +881,46 @@ export function ItemSheet({
                 Venta
               </h3>
 
+              {/* Factura de venta */}
+              {(saleInvoice || canIssueInvoice) && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+                  <div className="text-sm">
+                    {saleInvoice ? (
+                      <>
+                        <span className="font-medium">Factura {saleInvoice.fullNumber}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          Emitida: la venta no se puede deshacer ni cambiar de precio, fecha o régimen.
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">Venta sin factura emitida.</span>
+                    )}
+                  </div>
+                  {saleInvoice ? (
+                    !isGuest && (
+                      <div className="flex shrink-0 gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => openInvoicePdf(saleInvoice)}>
+                          Ver factura
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                          onClick={handleDeleteInvoice}
+                        >
+                          Borrar
+                        </Button>
+                      </div>
+                    )
+                  ) : (
+                    <Button type="button" size="sm" onClick={() => setInvoiceDialogOpen(true)}>
+                      Emitir factura
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {/* Medio de cobro y fecha de venta */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -851,7 +928,7 @@ export function ItemSheet({
                     Medio de cobro
                   </label>
                   <select
-                    disabled={isGuest}
+                    disabled={saleLocked}
                     value={formData.paymentMethod}
                     onChange={(e) => {
                       const paymentMethod = e.target.value
@@ -878,7 +955,7 @@ export function ItemSheet({
                       Plataforma de venta
                     </label>
                     <Input
-                      disabled={isGuest}
+                      disabled={saleLocked}
                       value={formData.sellPlatform}
                       onChange={(e) =>
                         setFormData({ ...formData, sellPlatform: e.target.value })
@@ -904,7 +981,7 @@ export function ItemSheet({
                     Fecha de venta
                   </label>
                   <Input
-                    disabled={isGuest}
+                    disabled={saleLocked}
                     type="date"
                     value={formData.sellDate}
                     onChange={(e) =>
@@ -922,7 +999,7 @@ export function ItemSheet({
                   Precio de venta (€)
                 </label>
                 <Input
-                  disabled={isGuest}
+                  disabled={saleLocked}
                   type="number"
                   step="0.01"
                   value={formData.sellPrice}
@@ -1039,7 +1116,7 @@ export function ItemSheet({
                           : "",
                     })
                   }
-                  disabled={isGuest || formData.paymentMethod === "EFECTIVO"}
+                  disabled={saleLocked || formData.paymentMethod === "EFECTIVO"}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
                 >
                   <option value="">{formData.paymentMethod === "EFECTIVO" ? "No aplicable según criterio de efectivo" : "Seleccionar régimen fiscal"}</option>
@@ -1065,7 +1142,7 @@ export function ItemSheet({
                         exportDestination: e.target.value,
                       })
                     }
-                    disabled={isGuest}
+                    disabled={saleLocked}
                     className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
                   >
                     <option value="">Seleccionar destino</option>
@@ -1167,6 +1244,18 @@ export function ItemSheet({
           </div>
         </form>
       </SheetContent>
+      {invoiceDialogOpen && item && (
+        <SaleInvoiceDialog
+          product={item}
+          onClose={() => setInvoiceDialogOpen(false)}
+          onIssued={(invoice) => {
+            setIssuedInvoice(invoice)
+            setInvoiceDeleted(false)
+            setInvoiceDialogOpen(false)
+            if (onSaved) onSaved()
+          }}
+        />
+      )}
     </Sheet>
   )
 }

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { ADMIN_ONLY_KEY } from './admin-only.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { TokenVerifierService } from './token-verifier.service';
 
@@ -84,6 +85,14 @@ export class SupabaseAuthGuard implements CanActivate {
 
     if (this.mfaRoles.includes(role) && claims.aal !== 'aal2') {
       throw new ForbiddenException('Falta la verificación en dos pasos.');
+    }
+
+    const adminOnly = this.reflector.getAllAndOverride<boolean>(
+      ADMIN_ONLY_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (adminOnly && role !== 'admin') {
+      throw new ForbiddenException('Tu cuenta no tiene acceso a esta sección.');
     }
 
     if (!READ_ONLY_METHODS.includes(request.method) && role !== 'admin') {
