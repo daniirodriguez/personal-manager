@@ -330,6 +330,37 @@ describe('API (e2e, sin servicios externos)', () => {
     });
   });
 
+  describe('cuentas (/accounts)', () => {
+    it.each([
+      ['get', '/accounts'],
+      ['get', '/accounts/secret?kind=account&id=a1&field=password'],
+    ] as const)('el invitado no puede leer %s %s', async (method, path) => {
+      await request(app.getHttpServer())
+        [method](path)
+        .set(as('token-guest'))
+        .expect(403);
+    });
+
+    it('sin token → 401', async () => {
+      await request(app.getHttpServer()).get('/accounts').expect(401);
+    });
+
+    it('rechaza un tipo de secreto no válido', async () => {
+      await request(app.getHttpServer())
+        .get('/accounts/secret?kind=account&id=a1&field=ip')
+        .set(as('token-admin'))
+        .expect(400);
+    });
+
+    it('rechaza un CVV con letras', async () => {
+      await request(app.getHttpServer())
+        .post('/accounts/cards')
+        .set(as('token-admin'))
+        .send({ bank: 'bunq', cvv: '12a' })
+        .expect(400);
+    });
+  });
+
   describe('facturas (/invoices)', () => {
     it.each([
       ['get', '/invoices'],

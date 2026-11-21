@@ -164,3 +164,86 @@ model SaleInvoice {
   @@unique([series, number])
   @@index([productId])
 }
+
+// --- CUENTAS (entradas, Amazon, raffles y venta) ---------------------------------
+// Los campos *Enc guardan secretos cifrados con AES-256-GCM (clave VAULT_KEY,
+// solo en el servidor). El resto se guarda tal cual: solo lo ve el administrador.
+
+enum AccountType {
+  ENTRADAS
+  AMAZON
+  RAFFLES
+  VENTA
+  OTRA
+}
+
+enum AccountStatus {
+  ACTIVA
+  VERIFICAR
+  BLOQUEADA
+  REPOSO
+}
+
+model AccountHolder {
+  id        String        @id @default(uuid())
+  name      String
+  relation  String? // «Tú», «Familiar»…
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  lines     PhoneLine[]
+  cards     PaymentCard[]
+  accounts  Account[]
+}
+
+model PhoneLine {
+  id        String         @id @default(uuid())
+  device    String
+  phone     String?
+  operator  String?
+  pinEnc    String?
+  pukEnc    String?
+  notes     String?
+  holderId  String?
+  holder    AccountHolder? @relation(fields: [holderId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  accounts  Account[]
+}
+
+model PaymentCard {
+  id        String         @id @default(uuid())
+  bank      String
+  last4     String?
+  expiry    String? // MM/AA
+  numberEnc String?
+  cvvEnc    String?
+  notes     String?
+  holderId  String?
+  holder    AccountHolder? @relation(fields: [holderId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  accounts  Account[]
+}
+
+model Account {
+  id          String         @id @default(uuid())
+  type        AccountType
+  platform    String
+  email       String
+  alias       String? // sufijo de las cuentas de venta (O, X…)
+  passwordEnc String?
+  status      AccountStatus  @default(ACTIVA)
+  address     String?
+  lastUsedAt  DateTime?      @db.Date
+  notes       String?
+  holderId    String?
+  holder      AccountHolder? @relation(fields: [holderId], references: [id], onDelete: SetNull)
+  lineId      String?
+  line        PhoneLine?     @relation(fields: [lineId], references: [id], onDelete: SetNull)
+  cardId      String?
+  card        PaymentCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([platform])
+}

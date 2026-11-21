@@ -8,6 +8,7 @@ import { ProductsModule } from './products/products.module';
 import { MailModule } from './mail/mail.module';
 import { JobsController } from './jobs/jobs.controller';
 import { InvoicesModule } from './invoices/invoices.module';
+import { AccountsModule } from './accounts/accounts.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { InvoicesModule } from './invoices/invoices.module';
     PrismaModule,
     ProductsModule,
     InvoicesModule,
+    AccountsModule,
   ],
   controllers: [AppController, JobsController],
   providers: [AppService],
