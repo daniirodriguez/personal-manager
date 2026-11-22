@@ -98,8 +98,8 @@ export function InvestmentsPage() {
           const dayPct = a.prevClose && a.lastPrice ? ((a.lastPrice - a.prevClose) / a.prevClose) * 100 : 0
           return { a, ...pos, price, value, gain: value - pos.cost, gainPct: pos.cost ? ((value - pos.cost) / pos.cost) * 100 : 0, day, dayPct }
         })
-        // De más a menos invertido; a igual inversión, por valor y luego por nombre.
-        .sort((x, y) => y.cost - x.cost || y.value - x.value || x.a.name.localeCompare(y.a.name, "es")),
+        // De más a menos valor actual (unidades × precio de hoy); a igual valor, por lo invertido y luego por nombre.
+        .sort((x, y) => y.value - x.value || y.cost - x.cost || x.a.name.localeCompare(y.a.name, "es")),
     [assets],
   )
 
