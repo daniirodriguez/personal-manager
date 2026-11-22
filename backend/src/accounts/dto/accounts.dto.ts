@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsIn,
@@ -65,6 +66,7 @@ export class AccountDto {
   @IsString() @IsOptional() @MaxLength(20) alias?: string | null;
   @IsString() @IsOptional() @MaxLength(300) password?: string | null;
   @IsEnum(AccountStatus) @IsOptional() status?: AccountStatus;
+  @IsBoolean() @IsOptional() goodQueue?: boolean;
   @IsString() @IsOptional() @MaxLength(300) address?: string | null;
   @IsDateString() @IsOptional() lastUsedAt?: string | null;
   @IsString() @IsOptional() @MaxLength(2000) notes?: string | null;

@@ -243,6 +243,7 @@ model Account {
   alias       String? // sufijo de las cuentas de venta (O, X…)
   passwordEnc String?
   status      AccountStatus  @default(ACTIVA)
+  goodQueue   Boolean        @default(false) // «buena cola» últimamente (Ticketmaster)
   address     String?
   lastUsedAt  DateTime?      @db.Date
   notes       String?

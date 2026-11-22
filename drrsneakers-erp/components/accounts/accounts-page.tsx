@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { FileUp, FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react"
+import { FileUp, FolderPlus, Pencil, Plus, Search, Star, Trash2 } from "lucide-react"
 import { gsap } from "gsap"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { AccountsImporter, readAccountsWorkbook, type ImportPayload } from "@/lib/accounts-import"
-import { deleteItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
+import { deleteItem, updateItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
 import { CopyField, SecretFieldView } from "@/components/accounts/copy-field"
 import { AccountFormDialog, type FormTarget } from "@/components/accounts/account-forms"
 
@@ -92,6 +92,20 @@ export function AccountsPage() {
 
   if (role !== "admin") {
     return <div className="glass rounded-[20px] p-6 text-sm text-muted-foreground">Este apartado solo está disponible para el administrador.</div>
+  }
+
+  // «Buena cola»: se marca al instante y, si falla el servidor, se deshace.
+  const toggleGoodQueue = async (account: Account) => {
+    const next = !account.goodQueue
+    const patch = (value: boolean) =>
+      setData((d) => (d ? { ...d, accounts: d.accounts.map((a) => (a.id === account.id ? { ...a, goodQueue: value } : a)) } : d))
+    patch(next)
+    try {
+      await updateItem("items", account.id, { goodQueue: next })
+    } catch (err) {
+      patch(!next)
+      notify(`No se ha guardado.\n${err instanceof Error ? err.message : ""}`, "error")
+    }
   }
 
   const removeSection = async (section: Section, count: number) => {
@@ -254,12 +268,33 @@ export function AccountsPage() {
                     </thead>
                     <tbody>
                       {list.map((a) => {
+                        const ticketmaster = /ticketmaster/i.test(section.name)
                         const h = a.holderId ? holderById.get(a.holderId) : undefined
                         const l = a.lineId ? lineById.get(a.lineId) : undefined
                         const c = a.cardId ? cardById.get(a.cardId) : undefined
                         return (
                           <tr key={a.id} className="border-b border-border last:border-0 hover:bg-white/[0.03]">
-                            <td className={td}><span className="inline-flex items-center gap-1.5"><CopyField value={a.email} label="correo" />{a.alias && <span className="rounded-full border border-border px-1.5 text-[10px] font-bold">{a.alias}</span>}</span></td>
+                            <td className={td}>
+                              <span className="inline-flex items-center gap-1.5">
+                                <CopyField value={a.email} label="correo" />
+                                {ticketmaster && (
+                                  <button
+                                    type="button"
+                                    aria-pressed={a.goodQueue}
+                                    aria-label={a.goodQueue ? "Buena cola últimamente: quitar marca" : "Marcar como buena cola últimamente"}
+                                    title={a.goodQueue ? "Buena cola últimamente" : "Marcar como buena cola"}
+                                    onClick={() => void toggleGoodQueue(a)}
+                                    className={cn(
+                                      "inline-grid size-7 place-items-center rounded-lg transition-colors hover:bg-accent",
+                                      a.goodQueue ? "text-yellow-400" : "text-muted-foreground/60 hover:text-muted-foreground",
+                                    )}
+                                  >
+                                    <Star className={cn("size-4", a.goodQueue && "fill-current")} aria-hidden="true" />
+                                  </button>
+                                )}
+                                {a.alias && <span className="rounded-full border border-border px-1.5 text-[10px] font-bold">{a.alias}</span>}
+                              </span>
+                            </td>
                             <td className={td}><SecretFieldView kind="account" id={a.id} field="password" has={a.hasPassword} label="contraseña" /></td>
                             <td className={td}>{h ? <span className="inline-flex items-center gap-2">{avatar(h.name)}{h.name}</span> : <span className="text-muted-foreground">—</span>}</td>
                             <td className={td}>{l ? <span>{l.device}{l.phone && <span className="text-muted-foreground"> · <CopyField value={l.phone} label="teléfono" mono /></span>}</span> : <span className="text-muted-foreground">—</span>}</td>

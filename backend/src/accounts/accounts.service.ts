@@ -265,6 +265,7 @@ export class AccountsService {
       ...(dto.email !== undefined && { email: dto.email.trim() }),
       ...(dto.alias !== undefined && { alias: trimOrNull(dto.alias) }),
       ...(dto.status !== undefined && { status: dto.status }),
+      ...(dto.goodQueue !== undefined && { goodQueue: dto.goodQueue }),
       ...(dto.address !== undefined && { address: trimOrNull(dto.address) }),
       ...(dto.notes !== undefined && { notes: trimOrNull(dto.notes) }),
       ...(dto.lastUsedAt !== undefined && {

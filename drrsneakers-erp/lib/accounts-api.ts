@@ -14,6 +14,7 @@ export interface Account {
   email: string
   alias: string | null
   status: AccountStatus
+  goodQueue: boolean
   address: string | null
   lastUsedAt: string | null
   notes: string | null
