@@ -98,6 +98,16 @@ export function FinancePage() {
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "—"
   const accName = (id: string | null) => (id ? accounts.find((a) => a.id === id)?.name : null)
 
+  const removeItem = async (path: "accounts" | "debts", id: string, what: string) => {
+    if (!(await confirmAction({ title: "Borrar", message: `Se borrará ${what}. No se puede deshacer.`, confirmLabel: "Borrar", destructive: true }))) return
+    try {
+      await api(`/finance/${path}/${id}`, "DELETE")
+      notify("Borrado.", "success")
+      load()
+    } catch (e) {
+      notify(`No se ha podido borrar.\n${e instanceof Error ? e.message : ""}`, "error")
+    }
+  }
   const pickFile = async (file: File | undefined) => {
     if (!file) return
     try {
@@ -211,11 +221,14 @@ export function FinancePage() {
             </header>
             {accounts.length === 0 && <p className="py-3 text-sm text-muted-foreground">Sin cuentas todavía.</p>}
             {accounts.map((a) => (
-              <button key={a.id} type="button" onClick={() => setDialog({ kind: "account", item: a })} className="flex w-full items-center gap-3 border-b border-border py-2.5 text-left text-[13.5px] last:border-0 hover:bg-white/[0.02]">
-                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/15 text-[10px] font-extrabold text-primary">{a.name.slice(0, 2).toUpperCase()}</span>
-                <span className="min-w-0 truncate">{a.name}<span className="block text-[11px] text-muted-foreground">{ACCOUNT_KIND_LABELS[a.kind]}{a.balanceUpdatedAt ? ` · actualizado ${dateEs(a.balanceUpdatedAt)}` : ""}</span></span>
-                <b className={cn("ml-auto font-semibold tabular-nums", a.balance < 0 && "text-red-400")}>{eur2(a.balance)}</b>
-              </button>
+              <div key={a.id} className="flex items-center gap-1 border-b border-border last:border-0">
+                <button type="button" onClick={() => setDialog({ kind: "account", item: a })} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-left text-[13.5px] hover:bg-white/[0.02]">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/15 text-[10px] font-extrabold text-primary">{a.name.slice(0, 2).toUpperCase()}</span>
+                  <span className="min-w-0 truncate">{a.name}<span className="block text-[11px] text-muted-foreground">{ACCOUNT_KIND_LABELS[a.kind]}{a.balanceUpdatedAt ? ` · actualizado ${dateEs(a.balanceUpdatedAt)}` : ""}</span></span>
+                  <b className={cn("ml-auto font-semibold tabular-nums", a.balance < 0 && "text-red-400")}>{eur2(a.balance)}</b>
+                </button>
+                <button type="button" aria-label={`Borrar la cuenta ${a.name}`} title="Borrar cuenta" onClick={() => void removeItem("accounts", a.id, `la cuenta «${a.name}». Las anotaciones que la usaban se quedan sin cuenta`)} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3.5" /></button>
+              </div>
             ))}
           </section>
 
@@ -235,6 +248,7 @@ export function FinancePage() {
                     <button type="button" onClick={() => setDialog({ kind: "debt", item: d })} className="min-w-0 truncate text-left hover:underline">{d.person}</button>
                     <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-bold", d.direction === "DEBO" ? "border-orange-300/35 text-orange-300" : "border-sky-300/35 text-sky-300")}>{d.direction === "DEBO" ? "Le debes" : "Te debe"}</span>
                     <b className="ml-auto tabular-nums">{left ? eur2(left) : "Saldada"}</b>
+                    <button type="button" aria-label={`Borrar la deuda con ${d.person}`} title="Borrar deuda" onClick={() => void removeItem("debts", d.id, `la deuda con ${d.person} y todos sus pagos`)} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3.5" /></button>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted"><div data-fill className={cn("h-full rounded-full bg-linear-to-r", d.direction === "DEBO" ? "from-amber-500 to-amber-300" : "from-teal-600 to-primary")} style={{ width: `${(paid / d.total) * 100}%` }} /></div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
