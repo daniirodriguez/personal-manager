@@ -12,6 +12,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { OmitType } from '@nestjs/mapped-types';
 import { AccountStatus, AccountType } from '@prisma/client';
 
 // Los campos opcionales aceptan null para vaciarlos. Los secretos solo se
@@ -53,9 +54,13 @@ export class CardDto {
   @IsString() @IsOptional() holderId?: string | null;
 }
 
-export class AccountDto {
+export class SectionDto {
+  @IsString() @IsNotEmpty() @MaxLength(80) name: string;
   @IsEnum(AccountType) type: AccountType;
-  @IsString() @IsNotEmpty() @MaxLength(80) platform: string;
+}
+
+export class AccountDto {
+  @IsString() @IsNotEmpty() sectionId: string;
   @IsString() @IsNotEmpty() @MaxLength(200) email: string;
   @IsString() @IsOptional() @MaxLength(20) alias?: string | null;
   @IsString() @IsOptional() @MaxLength(300) password?: string | null;
@@ -93,7 +98,12 @@ export class ImportCardDto extends CardDto {
   @IsString() @IsNotEmpty() ref: string;
   @IsString() @IsOptional() holderRef?: string;
 }
-export class ImportAccountDto extends AccountDto {
+export class ImportAccountDto extends OmitType(AccountDto, [
+  'sectionId',
+] as const) {
+  // La sección se busca por nombre; si no existe, se crea con este tipo.
+  @IsString() @IsNotEmpty() @MaxLength(80) platform: string;
+  @IsEnum(AccountType) type: AccountType;
   @IsString() @IsOptional() holderRef?: string;
   @IsString() @IsOptional() lineRef?: string;
   @IsString() @IsOptional() cardRef?: string;

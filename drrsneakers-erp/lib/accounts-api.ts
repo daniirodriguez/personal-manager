@@ -4,13 +4,13 @@ import type { ImportPayload } from "@/lib/accounts-import"
 export type AccountType = "ENTRADAS" | "AMAZON" | "RAFFLES" | "VENTA" | "OTRA"
 export type AccountStatus = "ACTIVA" | "VERIFICAR" | "BLOQUEADA" | "REPOSO"
 
+export interface Section { id: string; name: string; type: AccountType }
 export interface Holder { id: string; name: string; relation: string | null }
 export interface Line { id: string; device: string; phone: string | null; operator: string | null; notes: string | null; holderId: string | null; hasPin: boolean; hasPuk: boolean }
 export interface PayCard { id: string; bank: string; last4: string | null; expiry: string | null; notes: string | null; holderId: string | null; hasNumber: boolean; hasCvv: boolean }
 export interface Account {
   id: string
-  type: AccountType
-  platform: string
+  sectionId: string
   email: string
   alias: string | null
   status: AccountStatus
@@ -22,7 +22,7 @@ export interface Account {
   cardId: string | null
   hasPassword: boolean
 }
-export interface Overview { holders: Holder[]; lines: Line[]; cards: PayCard[]; accounts: Account[] }
+export interface Overview { sections: Section[]; holders: Holder[]; lines: Line[]; cards: PayCard[]; accounts: Account[] }
 
 export type SecretKind = "account" | "card" | "line"
 export type SecretField = "password" | "number" | "cvv" | "pin" | "puk"
@@ -71,12 +71,12 @@ export async function fetchSecret(kind: SecretKind, id: string, field: SecretFie
   return value ?? ""
 }
 
-type Collection = "holders" | "lines" | "cards" | "items"
+type Collection = "sections" | "holders" | "lines" | "cards" | "items"
 export const createItem = <T,>(c: Collection, data: unknown) => call<T>(`/accounts/${c}`, { method: "POST", json: data })
 export const updateItem = <T,>(c: Collection, id: string, data: unknown) => call<T>(`/accounts/${c}/${id}`, { method: "PATCH", json: data })
 export const deleteItem = (c: Collection, id: string) => call<unknown>(`/accounts/${c}/${id}`, { method: "DELETE" })
 export const importAccounts = (payload: ImportPayload) =>
-  call<{ holders: number; lines: number; cards: number; accounts: number }>("/accounts/import", { method: "POST", json: payload })
+  call<{ sections: number; holders: number; lines: number; cards: number; accounts: number }>("/accounts/import", { method: "POST", json: payload })
 
 /**
  * Copia al portapapeles. Si el valor hay que pedirlo al servidor, se usa

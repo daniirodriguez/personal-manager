@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -7,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VaultService } from './vault.service';
 import {
   AccountDto,
+  SectionDto,
   CardDto,
   HolderDto,
   ImportDto,
@@ -36,15 +38,17 @@ export class AccountsService {
   // ---------- lectura ----------
 
   async overview() {
-    const [holders, lines, cards, accounts] = await Promise.all([
+    const [sections, holders, lines, cards, accounts] = await Promise.all([
+      this.prisma.accountSection.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.accountHolder.findMany({ orderBy: { createdAt: 'asc' } }),
       this.prisma.phoneLine.findMany({ orderBy: { createdAt: 'asc' } }),
       this.prisma.paymentCard.findMany({ orderBy: { createdAt: 'asc' } }),
       this.prisma.account.findMany({
-        orderBy: [{ platform: 'asc' }, { createdAt: 'asc' }],
+        orderBy: { createdAt: 'asc' },
       }),
     ]);
     return {
+      sections,
       holders,
       lines: lines.map(({ pinEnc, pukEnc, ...l }) => ({
         ...l,
@@ -193,17 +197,52 @@ export class AccountsService {
     return { ...c, hasNumber: !!numberEnc, hasCvv: !!cvvEnc };
   }
 
+  // ---------- secciones ----------
+
+  async createSection(dto: SectionDto) {
+    return this.uniqueName(() =>
+      this.prisma.accountSection.create({
+        data: { name: dto.name.trim(), type: dto.type },
+      }),
+    );
+  }
+  async updateSection(id: string, dto: Partial<SectionDto>) {
+    return this.uniqueName(() =>
+      this.prisma.accountSection.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name.trim() }),
+          ...(dto.type !== undefined && { type: dto.type }),
+        },
+      }),
+    );
+  }
+  /** Nombre repetido → 409 con un mensaje claro en lugar de un error 500. */
+  private async uniqueName<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        throw new ConflictException('Ya existe una sección con ese nombre.');
+      }
+      throw err;
+    }
+  }
+  /** Borra la sección y, con ella, sus cuentas. */
+  async deleteSection(id: string) {
+    const accounts = await this.prisma.account.count({
+      where: { sectionId: id },
+    });
+    await this.prisma.accountSection.delete({ where: { id } });
+    return { deleted: true, accounts };
+  }
+
   // ---------- cuentas ----------
 
   async createAccount(dto: AccountDto) {
     const data = this.accountData(dto);
     const created = await this.prisma.account.create({
-      data: {
-        ...data,
-        type: dto.type,
-        platform: dto.platform.trim(),
-        email: dto.email.trim(),
-      },
+      data: { ...data, sectionId: dto.sectionId, email: dto.email.trim() },
     });
     return this.stripAccount(created);
   }
@@ -222,8 +261,7 @@ export class AccountsService {
   }
   private accountData(dto: Partial<AccountDto>) {
     return {
-      ...(dto.type !== undefined && { type: dto.type }),
-      ...(dto.platform !== undefined && { platform: dto.platform.trim() }),
+      ...(dto.sectionId !== undefined && { sectionId: dto.sectionId }),
       ...(dto.email !== undefined && { email: dto.email.trim() }),
       ...(dto.alias !== undefined && { alias: trimOrNull(dto.alias) }),
       ...(dto.status !== undefined && { status: dto.status }),
@@ -294,16 +332,36 @@ export class AccountsService {
           cardIds.set(c.ref, row.id);
         }
 
+        // Secciones: se reutiliza la que tenga el mismo nombre (sin distinguir
+        // mayúsculas); si no hay, se crea con el tipo de la primera cuenta.
+        const existing = await tx.accountSection.findMany();
+        const sectionIds = new Map(
+          existing.map((s) => [s.name.trim().toLowerCase(), s.id]),
+        );
+        let createdSections = 0;
         for (const a of dto.accounts) {
-          const { holderId, lineId, cardId, ...data } = this.accountData(a);
+          const key = a.platform.trim().toLowerCase();
+          if (!sectionIds.has(key)) {
+            const row = await tx.accountSection.create({
+              data: { name: a.platform.trim(), type: a.type },
+            });
+            sectionIds.set(key, row.id);
+            createdSections++;
+          }
+        }
+
+        for (const a of dto.accounts) {
+          const { holderId, lineId, cardId, ...data } = this.accountData({
+            ...a,
+            sectionId: undefined,
+          });
           void holderId;
           void lineId;
           void cardId;
           await tx.account.create({
             data: {
               ...data,
-              type: a.type,
-              platform: a.platform.trim(),
+              sectionId: sectionIds.get(a.platform.trim().toLowerCase()),
               email: a.email.trim(),
               holderId: ref(holderIds, a.holderRef),
               lineId: ref(lineIds, a.lineRef),
@@ -312,6 +370,7 @@ export class AccountsService {
           });
         }
         return {
+          sections: createdSections,
           holders: dto.holders.length,
           lines: dto.lines.length,
           cards: dto.cards.length,

@@ -225,10 +225,20 @@ model PaymentCard {
   accounts  Account[]
 }
 
+// Sección = plataforma (Ticketmaster, Amazon…). Agrupa las cuentas; si se borra, se borran sus cuentas.
+model AccountSection {
+  id        String      @id @default(uuid())
+  name      String      @unique
+  type      AccountType
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  accounts  Account[]
+}
+
 model Account {
   id          String         @id @default(uuid())
-  type        AccountType
-  platform    String
+  sectionId   String
+  section     AccountSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   email       String
   alias       String? // sufijo de las cuentas de venta (O, X…)
   passwordEnc String?
@@ -245,5 +255,5 @@ model Account {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  @@index([platform])
+  @@index([sectionId])
 }

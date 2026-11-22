@@ -35,6 +35,7 @@ describe('AccountsService', () => {
     pukEnc: null,
   };
   const prisma = {
+    accountSection: { findMany: jest.fn().mockResolvedValue([]) },
     accountHolder: { findMany: jest.fn().mockResolvedValue([]) },
     phoneLine: {
       findMany: jest.fn().mockResolvedValue([line]),

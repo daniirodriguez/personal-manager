@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { FileUp, Pencil, Plus, Search } from "lucide-react"
+import { FileUp, FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react"
 import { gsap } from "gsap"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { AccountsImporter, readAccountsWorkbook, type ImportPayload } from "@/lib/accounts-import"
-import { fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview } from "@/lib/accounts-api"
+import { deleteItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
 import { CopyField, SecretFieldView } from "@/components/accounts/copy-field"
 import { AccountFormDialog, type FormTarget } from "@/components/accounts/account-forms"
 
@@ -69,25 +69,43 @@ export function AccountsPage() {
   const holderById = useMemo(() => new Map((data?.holders ?? []).map((h) => [h.id, h])), [data])
   const lineById = useMemo(() => new Map((data?.lines ?? []).map((l) => [l.id, l])), [data])
   const cardById = useMemo(() => new Map((data?.cards ?? []).map((c) => [c.id, c])), [data])
+  const sectionById = useMemo(() => new Map((data?.sections ?? []).map((s) => [s.id, s])), [data])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (data?.accounts ?? []).filter(
       (a) =>
-        (type === "Todas" || a.type === type) &&
         (holder === "Todos" || a.holderId === holder) &&
-        (!q || [a.platform, a.email, a.alias, holderById.get(a.holderId ?? "")?.name].some((v) => v?.toLowerCase().includes(q))),
+        (!q || [sectionById.get(a.sectionId)?.name, a.email, a.alias, holderById.get(a.holderId ?? "")?.name].some((v) => v?.toLowerCase().includes(q))),
     )
-  }, [data, type, holder, query, holderById])
+  }, [data, holder, query, holderById, sectionById])
 
+  // Una tarjeta por sección, también las vacías (salvo que haya filtros activos).
   const groups = useMemo(() => {
-    const map = new Map<string, Account[]>()
-    for (const a of filtered) map.set(a.platform, [...(map.get(a.platform) ?? []), a])
-    return [...map.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-  }, [filtered])
+    const filtering = holder !== "Todos" || query.trim() !== ""
+    return (data?.sections ?? [])
+      .filter((s) => type === "Todas" || s.type === type)
+      .map((s) => [s, filtered.filter((a) => a.sectionId === s.id)] as [Section, Account[]])
+      .filter(([, list]) => list.length || !filtering)
+      .sort((a, b) => b[1].length - a[1].length || a[0].name.localeCompare(b[0].name))
+  }, [data, filtered, type, holder, query])
 
   if (role !== "admin") {
     return <div className="glass rounded-[20px] p-6 text-sm text-muted-foreground">Este apartado solo está disponible para el administrador.</div>
+  }
+
+  const removeSection = async (section: Section, count: number) => {
+    const message = count
+      ? `Se borrará la sección «${section.name}» y sus ${count} cuentas, con sus contraseñas. No se puede deshacer.`
+      : `Se borrará la sección «${section.name}», que no tiene cuentas.`
+    if (!(await confirmAction({ title: "Borrar sección", message, confirmLabel: "Borrar", destructive: true }))) return
+    try {
+      await deleteItem("sections", section.id)
+      notify(`Sección «${section.name}» borrada.`, "success")
+      load()
+    } catch (err) {
+      notify(`No se ha borrado.\n${err instanceof Error ? err.message : ""}`, "error")
+    }
   }
 
   const pickFiles = async (files: FileList | null) => {
@@ -112,7 +130,7 @@ export function AccountsPage() {
     if (data.accounts.length && !(await confirmAction({ title: "Ya tienes cuentas", message: `Ya hay ${data.accounts.length} cuentas guardadas. La importación las añade de nuevo (no las sustituye), así que podrían quedar duplicadas.`, confirmLabel: "Importar igualmente" }))) return
     try {
       const r = await importAccounts(importing)
-      notify(`Importadas ${r.accounts} cuentas, ${r.holders} titulares, ${r.lines} líneas y ${r.cards} medios de pago.`, "success")
+      notify(`Importadas ${r.accounts} cuentas (${r.sections} secciones nuevas), ${r.holders} titulares, ${r.lines} líneas y ${r.cards} medios de pago.`, "success")
       setImporting(null)
       load()
     } catch (err) {
@@ -154,7 +172,12 @@ export function AccountsPage() {
             <FileUp className="size-4" /> Importar de Excel
             <input type="file" accept=".xlsx" multiple className="sr-only" onChange={(e) => { void pickFiles(e.target.files); e.target.value = "" }} />
           </label>
-          <Button onClick={() => setForm(newTarget)} className="h-9 gap-2 rounded-full">
+          {view === "cuentas" && (
+            <Button variant="outline" onClick={() => setForm({ kind: "section" })} className="h-9 gap-2 rounded-full">
+              <FolderPlus className="size-4" /> Añadir sección
+            </Button>
+          )}
+          <Button onClick={() => setForm(newTarget)} disabled={view === "cuentas" && !data?.sections.length} title={view === "cuentas" && !data?.sections.length ? "Crea primero una sección" : undefined} className="h-9 gap-2 rounded-full">
             <Plus className="size-4" /> Añadir {view === "titulares" ? "titular" : view === "lineas" ? "línea" : view === "pagos" ? "medio de pago" : "cuenta"}
           </Button>
         </div>
@@ -200,18 +223,28 @@ export function AccountsPage() {
 
             {groups.length === 0 && (
               <div className="glass rounded-[20px] p-8 text-center text-sm text-muted-foreground">
-                {accounts.length ? "Ninguna cuenta coincide con los filtros." : "Todavía no hay cuentas. Impórtalas de tus Excel o añade la primera."}
+                {data.sections.length ? "Ninguna cuenta coincide con los filtros." : "Todavía no hay secciones. Impórtalas de tus Excel o crea la primera con «Añadir sección»."}
               </div>
             )}
 
-            {groups.map(([platform, list]) => (
-              <section key={platform} data-anim className="glass overflow-hidden rounded-[20px]">
+            {groups.map(([section, list]) => (
+              <section key={section.id} data-anim className="glass overflow-hidden rounded-[20px]">
                 <header className="flex items-center gap-2.5 border-b border-border bg-white/[0.02] px-4 py-3">
-                  <span className="grid size-7 place-items-center rounded-lg text-[10px] font-extrabold text-[#0b1a20]" style={{ background: colorOf(platform) }}>{platform.slice(0, 2).toUpperCase()}</span>
-                  <h2 className="text-sm font-bold">{platform}</h2>
-                  <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{TYPE_LABELS[list[0].type]}</span>
-                  <span className="text-xs text-muted-foreground">{list.length} {list.length === 1 ? "cuenta" : "cuentas"}</span>
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg text-[10px] font-extrabold text-[#0b1a20]" style={{ background: colorOf(section.name) }}>{section.name.slice(0, 2).toUpperCase()}</span>
+                  <h2 className="truncate text-sm font-bold">{section.name}</h2>
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{TYPE_LABELS[section.type]}</span>
+                  <span className="hidden text-xs text-muted-foreground sm:inline">{list.length} {list.length === 1 ? "cuenta" : "cuentas"}</span>
+                  <span className="ml-auto flex shrink-0 items-center gap-1">
+                    <button type="button" aria-label={`Editar la sección ${section.name}`} title="Editar sección" onClick={() => setForm({ kind: "section", item: section })} className="inline-grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"><Pencil className="size-4" /></button>
+                    <button type="button" aria-label={`Borrar la sección ${section.name}`} title="Borrar sección" onClick={() => void removeSection(section, data.accounts.filter((a) => a.sectionId === section.id).length)} className="inline-grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-4" /></button>
+                  </span>
                 </header>
+                {list.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-sm text-muted-foreground">
+                    Esta sección aún no tiene cuentas.
+                    <Button size="sm" variant="outline" className="rounded-full" onClick={() => setForm({ kind: "account", sectionId: section.id })}><Plus className="size-3.5" /> Añadir cuenta aquí</Button>
+                  </div>
+                ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[1100px] text-[13px]">
                     <thead>
@@ -242,6 +275,7 @@ export function AccountsPage() {
                     </tbody>
                   </table>
                 </div>
+                )}
               </section>
             ))}
           </>
@@ -251,7 +285,11 @@ export function AccountsPage() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {view === "titulares" && data.holders.map((h) => {
               const own = accounts.filter((a) => a.holderId === h.id)
-              const byType = own.reduce<Record<string, number>>((m, a) => ((m[TYPE_LABELS[a.type]] = (m[TYPE_LABELS[a.type]] ?? 0) + 1), m), {})
+              const byType = own.reduce<Record<string, number>>((m, a) => {
+                const t = TYPE_LABELS[sectionById.get(a.sectionId)?.type ?? "OTRA"]
+                m[t] = (m[t] ?? 0) + 1
+                return m
+              }, {})
               return (
                 <Card key={h.id} title={<>{avatar(h.name)}{h.name}{h.relation && <Tag>{h.relation}</Tag>}</>} onEdit={() => setForm({ kind: "holder", item: h })}>
                   <Row k="Cuentas" v={own.length} />

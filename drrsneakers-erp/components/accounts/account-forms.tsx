@@ -19,18 +19,20 @@ import {
   type Line,
   type Overview,
   type PayCard,
+  type Section,
 } from "@/lib/accounts-api"
 
 export type FormTarget =
-  | { kind: "account"; item?: Account }
+  | { kind: "section"; item?: Section }
+  | { kind: "account"; item?: Account; sectionId?: string }
   | { kind: "holder"; item?: Holder }
   | { kind: "line"; item?: Line }
   | { kind: "card"; item?: PayCard }
 
 const label = "mb-1 block text-xs font-medium text-muted-foreground"
 const select = "h-9 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
-const TITLES = { account: "cuenta", holder: "titular", line: "línea", card: "medio de pago" } as const
-const COLLECTION = { account: "items", holder: "holders", line: "lines", card: "cards" } as const
+const TITLES = { section: "sección", account: "cuenta", holder: "titular", line: "línea", card: "medio de pago" } as const
+const COLLECTION = { section: "sections", account: "items", holder: "holders", line: "lines", card: "cards" } as const
 
 /** Campo secreto en un formulario: vacío = sin cambios; «Quitar» lo borra. */
 function SecretInput({ id, labelText, exists, value, onChange, placeholder }: { id: string; labelText: string; exists: boolean; value: string | null | undefined; onChange: (v: string | null | undefined) => void; placeholder?: string }) {
@@ -64,7 +66,11 @@ export function AccountFormDialog({ target, data, onClose, onSaved }: { target: 
   const [busy, setBusy] = useState(false)
   const item = target.item as Record<string, unknown> | undefined
   const [form, setForm] = useState<Record<string, string | null | undefined>>(() => {
-    if (!item) return target.kind === "account" ? { type: "ENTRADAS", status: "ACTIVA" } : {}
+    if (!item) {
+      if (target.kind === "account") return { status: "ACTIVA", sectionId: target.sectionId ?? data.sections[0]?.id }
+      if (target.kind === "section") return { type: "ENTRADAS" }
+      return {}
+    }
     const plain: Record<string, string | null | undefined> = {}
     for (const [k, v] of Object.entries(item)) if (typeof v === "string" || v === null) plain[k] = v as string | null
     if (typeof item.lastUsedAt === "string") plain.lastUsedAt = item.lastUsedAt.slice(0, 10)
@@ -102,7 +108,16 @@ export function AccountFormDialog({ target, data, onClose, onSaved }: { target: 
 
   const remove = async () => {
     if (!item) return
-    if (!(await confirmAction({ title: `Borrar ${TITLES[target.kind]}`, message: target.kind === "account" ? "Se borrará la cuenta con su contraseña." : `Las cuentas vinculadas se quedarán sin ${TITLES[target.kind]}, pero no se borran.`, confirmLabel: "Borrar", destructive: true }))) return
+    const inSection = target.kind === "section" ? data.accounts.filter((a) => a.sectionId === item.id).length : 0
+    const message =
+      target.kind === "account"
+        ? "Se borrará la cuenta con su contraseña."
+        : target.kind === "section"
+          ? inSection
+            ? `Se borrará la sección «${String(item.name)}» y sus ${inSection} cuentas, con sus contraseñas. No se puede deshacer.`
+            : `Se borrará la sección «${String(item.name)}», que no tiene cuentas.`
+          : `Las cuentas vinculadas se quedarán sin ${TITLES[target.kind]}, pero no se borran.`
+    if (!(await confirmAction({ title: `Borrar ${TITLES[target.kind]}`, message, confirmLabel: "Borrar", destructive: true }))) return
     try {
       await deleteItem(COLLECTION[target.kind], String(item.id))
       notify("Borrado.", "success")
@@ -127,17 +142,29 @@ export function AccountFormDialog({ target, data, onClose, onSaved }: { target: 
       <form ref={boxRef} onSubmit={save} className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-[22px] border border-[var(--rim)] bg-popover p-6 shadow-[var(--shadow-pop)]">
         <h2 className="mb-4 text-lg font-bold">{item ? "Editar" : "Añadir"} {TITLES[target.kind]}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          {target.kind === "account" && (
+          {target.kind === "section" && (
             <>
               <div>
-                <label htmlFor="f-type" className={label}>Tipo</label>
-                <select id="f-type" className={select} value={form.type ?? "ENTRADAS"} onChange={input("type")}>
+                <label htmlFor="f-sname" className={label}>Nombre</label>
+                <Input id="f-sname" required value={form.name ?? ""} onChange={input("name")} placeholder="Ticketmaster, Amazon, Vinted…" />
+              </div>
+              <div>
+                <label htmlFor="f-stype" className={label}>Tipo</label>
+                <select id="f-stype" className={select} value={form.type ?? "ENTRADAS"} onChange={input("type")}>
                   {(Object.keys(TYPE_LABELS) as AccountType[]).map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
                 </select>
               </div>
-              <div>
-                <label htmlFor="f-platform" className={label}>Plataforma</label>
-                <Input id="f-platform" required value={form.platform ?? ""} onChange={input("platform")} placeholder="Ticketmaster, Amazon, Vinted…" />
+            </>
+          )}
+
+          {target.kind === "account" && (
+            <>
+              <div className="sm:col-span-2">
+                <label htmlFor="f-section" className={label}>Sección</label>
+                <select id="f-section" required className={select} value={form.sectionId ?? ""} onChange={input("sectionId")}>
+                  {!data.sections.length && <option value="">Crea primero una sección</option>}
+                  {data.sections.map((s) => <option key={s.id} value={s.id}>{s.name} · {TYPE_LABELS[s.type]}</option>)}
+                </select>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="f-email" className={label}>Correo</label>
@@ -233,10 +260,10 @@ export function AccountFormDialog({ target, data, onClose, onSaved }: { target: 
             </>
           )}
 
-          <div className="sm:col-span-2">
+          {target.kind !== "section" && <div className="sm:col-span-2">
             <label htmlFor="f-notes" className={label}>Notas</label>
             <textarea id="f-notes" rows={2} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" value={form.notes ?? ""} onChange={input("notes")} />
-          </div>
+          </div>}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-2">

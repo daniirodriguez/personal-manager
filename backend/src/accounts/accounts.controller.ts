@@ -13,6 +13,7 @@ import { AdminOnly } from '../auth/admin-only.decorator';
 import { AccountsService } from './accounts.service';
 import {
   AccountDto,
+  SectionDto,
   CardDto,
   HolderDto,
   ImportDto,
@@ -24,6 +25,7 @@ class UpdateHolderDto extends PartialType(HolderDto) {}
 class UpdateLineDto extends PartialType(LineDto) {}
 class UpdateCardDto extends PartialType(CardDto) {}
 class UpdateAccountDto extends PartialType(AccountDto) {}
+class UpdateSectionDto extends PartialType(SectionDto) {}
 
 /** Cuentas, con contraseñas y tarjetas: solo para el administrador (también para leer). */
 @AdminOnly()
@@ -45,6 +47,19 @@ export class AccountsController {
   @Post('import')
   import(@Body() dto: ImportDto) {
     return this.accounts.import(dto);
+  }
+
+  @Post('sections')
+  createSection(@Body() dto: SectionDto) {
+    return this.accounts.createSection(dto);
+  }
+  @Patch('sections/:id')
+  updateSection(@Param('id') id: string, @Body() dto: UpdateSectionDto) {
+    return this.accounts.updateSection(id, dto);
+  }
+  @Delete('sections/:id')
+  deleteSection(@Param('id') id: string) {
+    return this.accounts.deleteSection(id);
   }
 
   @Post('holders') createHolder(@Body() dto: HolderDto) {
