@@ -15,7 +15,6 @@ import { Donut, Legend, LineChart, Spark } from "@/components/money/charts"
 import { FormModal, fieldLabel, fieldSelect } from "@/components/money/modal"
 import {
   api,
-  eur,
   eur2,
   KIND_LABELS,
   pct,
@@ -163,13 +162,13 @@ export function InvestmentsPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div data-anim className="glass grid gap-1 rounded-[20px] border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] px-5 py-4 text-primary-foreground">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-foreground/75">Valor de la cartera</span>
-          <CountUp value={value} format={(n) => eur(n)} className="font-display text-2xl font-extrabold tabular-nums" />
+          <CountUp value={value} format={(n) => eur2(n)} className="font-display text-2xl font-extrabold tabular-nums" />
           <span className="text-xs text-primary-foreground/75">{rows.length} activos</span>
         </div>
         {[
-          { l: "Invertido", v: eur(invested), s: "Coste de lo que tienes" },
-          { l: "Ganancia", v: eur(gain), s: invested ? pct((gain / invested) * 100) : "—", tone: gain },
-          { l: "Hoy", v: eur(day), s: value - day ? pct((day / (value - day)) * 100) : "—", tone: day },
+          { l: "Invertido", v: eur2(invested), s: "Coste de lo que tienes" },
+          { l: "Ganancia", v: eur2(gain), s: invested ? pct((gain / invested) * 100) : "—", tone: gain },
+          { l: "Hoy", v: eur2(day), s: value - day ? pct((day / (value - day)) * 100) : "—", tone: day },
         ].map((k) => (
           <div key={k.l} data-anim className="glass grid gap-1 rounded-[20px] px-5 py-4">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{k.l}</span>
@@ -222,8 +221,8 @@ export function InvestmentsPage() {
             </button>
             <span className="hidden md:block"><Spark values={(r.a.history ?? []).map(([, v]) => v)} /></span>
             <span className="hidden text-right text-[13px] tabular-nums md:block">{r.price ? eur2(r.price) : "—"}<span className={cn("block text-[11px]", r.dayPct >= 0 ? "text-emerald-400" : "text-red-400")}>{r.dayPct ? pct(r.dayPct) + " hoy" : ""}</span></span>
-            <span className="text-right text-[13.5px] font-bold tabular-nums md:order-none">{eur(r.value)}<span className="block text-[11px] font-normal text-muted-foreground md:hidden">{r.cost ? <span className={r.gain >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(r.gainPct)}</span> : null}</span></span>
-            <span className={cn("hidden text-right text-[13px] tabular-nums md:block", r.gain >= 0 ? "text-emerald-400" : "text-red-400")}>{eur(r.gain)}<span className="block text-[11px]">{r.cost ? pct(r.gainPct) : ""}</span></span>
+            <span className="text-right text-[13.5px] font-bold tabular-nums md:order-none">{eur2(r.value)}<span className="block text-[11px] font-normal text-muted-foreground md:hidden">{r.cost ? <span className={r.gain >= 0 ? "text-emerald-400" : "text-red-400"}>{pct(r.gainPct)}</span> : null}</span></span>
+            <span className={cn("hidden text-right text-[13px] tabular-nums md:block", r.gain >= 0 ? "text-emerald-400" : "text-red-400")}>{eur2(r.gain)}<span className="block text-[11px]">{r.cost ? pct(r.gainPct) : ""}</span></span>
             <Button size="sm" variant="outline" className="col-span-2 h-8 justify-self-start rounded-full md:col-span-1 md:justify-self-end" onClick={() => setDialog({ kind: "tx", asset: r.a })}><Plus className="size-3.5" /> Operación</Button>
           </div>
         ))}
@@ -244,7 +243,7 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
       return { name: a?.name ?? "", broker: a?.broker ?? "MyInvestor", kind: a?.kind ?? "FONDO", isin: a?.isin ?? "", priceSource: a?.priceSource ?? "YAHOO", quoteSymbol: a?.quoteSymbol ?? "", lastPrice: a?.priceSource === "MANUAL" && a.lastPrice != null ? String(a.lastPrice) : "" }
     }
     const t = dialog.item
-    return { type: t?.type ?? "COMPRA", date: t?.date.slice(0, 10) ?? todayIso(), units: t ? String(t.units) : "", price: t ? String(t.price) : dialog.asset.lastPrice ? String(dialog.asset.lastPrice) : "", fee: t ? String(t.fee) : "", note: t?.note ?? "" }
+    return { type: t?.type ?? "COMPRA", date: t?.date.slice(0, 10) ?? todayIso(), amount: t ? String(Math.round(t.units * t.price * 100) / 100) : "", price: t ? String(t.price) : dialog.asset.lastPrice ? String(dialog.asset.lastPrice) : "", fee: t ? String(t.fee) : "", note: t?.note ?? "" }
   })
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((v) => ({ ...v, [k]: e.target.value }))
 
@@ -374,10 +373,15 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
   }
 
   const { asset, item } = dialog
+  const amount = num(f.amount || "0")
+  const price = num(f.price || "0")
+  // Unidades = cantidad ÷ precio. Si al editar no cambias ni la cantidad ni el precio, se conservan las de antes.
+  const unchanged = item && f.amount === String(Math.round(item.units * item.price * 100) / 100) && price === item.price
+  const computedUnits = unchanged ? item.units : price > 0 ? Math.round((amount / price) * 1e8) / 1e8 : 0
   const submit = () => {
-    const body = { type: f.type, date: f.date, units: num(f.units), price: num(f.price), fee: f.fee ? num(f.fee) : 0, note: f.note || null }
-    if (!(body.units > 0)) return notify("Indica cuántas unidades.", "error")
-    if (!(body.price >= 0)) return notify("Indica el precio por unidad.", "error")
+    if (!(amount > 0)) return notify("Indica la cantidad en euros.", "error")
+    if (!(price > 0)) return notify("Indica el precio por unidad.", "error")
+    const body = { type: f.type, date: f.date, units: computedUnits, price, fee: f.fee ? num(f.fee) : 0, note: f.note || null }
     return run(() => (item ? api(`/investments/txs/${item.id}`, "PATCH", body) : api(`/investments/assets/${asset.id}/txs`, "POST", body)), "Operación guardada.")
   }
   const remove = item
@@ -386,7 +390,6 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
         await run(() => api(`/investments/txs/${item.id}`, "DELETE"), "Operación borrada.")
       }
     : undefined
-  const total = num(f.units || "0") * num(f.price || "0") + num(f.fee || "0")
   return (
     <FormModal title={`${item ? "Editar operación" : "Nueva operación"} · ${asset.name}`} onClose={onClose} onSubmit={submit} busy={busy} onDelete={remove}>
       <div className="grid grid-cols-2 gap-3">
@@ -404,11 +407,11 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
       </div>
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label htmlFor="t-units" className={fieldLabel}>Unidades</label>
-          <Input id="t-units" inputMode="decimal" autoFocus required value={f.units} onChange={set("units")} />
+          <label htmlFor="t-amount" className={fieldLabel}>Cantidad (€)</label>
+          <Input id="t-amount" inputMode="decimal" autoFocus required value={f.amount} onChange={set("amount")} placeholder="0,00" />
         </div>
         <div>
-          <label htmlFor="t-price" className={fieldLabel}>Precio (€)</label>
+          <label htmlFor="t-price" className={fieldLabel}>Precio por unidad (€)</label>
           <Input id="t-price" inputMode="decimal" required value={f.price} onChange={set("price")} />
         </div>
         <div>
@@ -416,7 +419,11 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
           <Input id="t-fee" inputMode="decimal" value={f.fee} onChange={set("fee")} placeholder="0" />
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Total: <b className="text-foreground tabular-nums">{Number.isFinite(total) ? eur2(total) : "—"}</b>. Si solo sabes cuánto pusiste, divide el importe entre el precio de ese día para sacar las unidades.</p>
+      <div className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2.5 text-sm">
+        <span className="text-muted-foreground">{f.type === "VENTA" ? "Unidades vendidas" : "Unidades compradas"}</span>
+        <b className="tabular-nums">{computedUnits > 0 && Number.isFinite(computedUnits) ? units(computedUnits) : "—"}</b>
+      </div>
+      <p className="text-xs text-muted-foreground">La cantidad es lo que pusiste en euros (sin la comisión). Las unidades se calculan dividiendo entre el precio.</p>
       <div>
         <label htmlFor="t-note" className={fieldLabel}>Nota</label>
         <Input id="t-note" value={f.note} onChange={set("note")} placeholder="Opcional" />
