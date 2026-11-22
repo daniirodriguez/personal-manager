@@ -137,7 +137,7 @@ export function Legend({ parts }: { parts: { label: string; value: number; color
         <div key={p.label} className="flex items-center gap-2">
           <i className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
           <span className="truncate">{p.label}</span>
-          <b className="ml-auto font-semibold tabular-nums">{new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(p.value)}</b>
+          <b className="ml-auto font-semibold tabular-nums">{new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(p.value)}</b>
           <span className="w-11 text-right text-xs text-muted-foreground tabular-nums">{Math.round((Math.max(p.value, 0) / total) * 100)} %</span>
         </div>
       ))}

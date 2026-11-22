@@ -12,7 +12,7 @@ import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
 import { deleteInvoice, openInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
 import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
-import { ChevronDown, Upload } from "lucide-react"
+import { ChevronDown, Minus, Plus, Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
 import { notify, confirmAction } from "@/components/feedback"
@@ -86,8 +86,12 @@ export function ItemSheet({
   // Factura borrada desde esta ficha (hasta que se recargue la lista).
   const [invoiceDeleted, setInvoiceDeleted] = useState(false)
   const [uploading, setUploading] = useState(false)
+  // Solo al crear: cuántas fichas idénticas se dan de alta de una vez.
+  const [quantity, setQuantity] = useState(1)
+  const MAX_COPIES = 50
 
   useEffect(() => {
+    setQuantity(1)
     if (item) {
       setFormData({
         name: item.name || "",
@@ -249,23 +253,23 @@ export function ItemSheet({
       const previousFacturaUrl: string | null = item?.facturaUrl || null
       let finalFacturaUrl = removeFactura ? null : previousFacturaUrl
 
-      if (facturaFile) {
-        const fileExt = facturaFile.name.split('.').pop()
+      // Se guarda solo la ruta dentro del bucket: el archivo se abre con un
+      // enlace temporal, así el bucket puede ser privado.
+      const uploadFactura = async (file: File): Promise<string | null> => {
+        const fileExt = file.name.split('.').pop()
         const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
-        
-        const { error } = await supabase.storage
-          .from('invoices')
-          .upload(fileName, facturaFile)
-
+        const { error } = await supabase.storage.from('invoices').upload(fileName, file)
         if (error) {
           notify("Error subiendo la factura a Supabase: " + error.message, "error")
-          setUploading(false)
-          return
+          return null
         }
+        return fileName
+      }
 
-        // Se guarda solo la ruta dentro del bucket: el archivo se abre con un
-        // enlace temporal, así el bucket puede ser privado.
-        finalFacturaUrl = fileName
+      if (facturaFile) {
+        const uploaded = await uploadFactura(facturaFile)
+        if (!uploaded) return
+        finalFacturaUrl = uploaded
       }
 
       // 2. ENVIAR TODO AL BACKEND DE NESTJS
@@ -338,6 +342,32 @@ export function ItemSheet({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(bodyData),
       })
+
+      // Copias idénticas: cada una con su propio archivo de factura, para que
+      // quitar o cambiar la factura de una no afecte a las demás.
+      const copies = !isEditing && res.ok ? Math.min(Math.max(quantity, 1), MAX_COPIES) - 1 : 0
+      let created = 1
+      for (let i = 0; i < copies; i++) {
+        let copyFactura: string | null = null
+        if (facturaFile) {
+          copyFactura = await uploadFactura(facturaFile)
+          if (!copyFactura) break
+        }
+        const copyRes = await apiFetch("/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...bodyData, facturaUrl: copyFactura }),
+        })
+        if (!copyRes.ok) {
+          if (copyFactura) await removeInvoiceFile(copyFactura)
+          break
+        }
+        created++
+      }
+      if (copies > 0) {
+        if (created === copies + 1) notify(`Creadas ${created} fichas de «${formData.name}».`, "success")
+        else notify(`Solo se han creado ${created} de ${copies + 1} fichas. Revisa el inventario y añade las que falten.`, "error")
+      }
 
       if (res.ok) {
         // La factura anterior ya no está enlazada (se quitó o se sustituyó):
@@ -428,6 +458,36 @@ export function ItemSheet({
         </SheetHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {/* CANTIDAD: solo al crear, para dar de alta varias unidades iguales */}
+          {!isEditing && !isGuest && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-background/40 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="item-quantity" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cantidad</label>
+                <p className="text-xs text-muted-foreground">
+                  {quantity > 1 ? `Se crearán ${quantity} fichas idénticas.` : "Si compras varias unidades iguales, sube la cantidad."}
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button type="button" variant="outline" size="icon" className="size-9 rounded-xl" aria-label="Una menos" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(q - 1, 1))}>
+                  <Minus className="size-4" />
+                </Button>
+                <Input
+                  id="item-quantity"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_COPIES}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Math.min(Math.max(Math.trunc(Number(e.target.value)) || 1, 1), MAX_COPIES))}
+                  className="h-9 w-16 bg-background text-center tabular-nums text-foreground"
+                />
+                <Button type="button" variant="outline" size="icon" className="size-9 rounded-xl" aria-label="Una más" disabled={quantity >= MAX_COPIES} onClick={() => setQuantity((q) => Math.min(q + 1, MAX_COPIES))}>
+                  <Plus className="size-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* DATOS GENERALES */}
           <details open className="group/section space-y-3">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
@@ -1254,7 +1314,7 @@ export function ItemSheet({
             {/* Ocultamos el botón si es invitado */}
             {!isGuest && (
               <Button type="submit" disabled={uploading} className="flex-1 font-medium">
-                {uploading ? "Guardando..." : "Guardar"}
+                {uploading ? "Guardando..." : !isEditing && quantity > 1 ? `Crear ${quantity} fichas` : "Guardar"}
               </Button>
             )}
           </div>

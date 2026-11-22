@@ -12,7 +12,7 @@ import { prefersReducedMotion } from "@/lib/motion"
 import { fetchProductList } from "@/lib/api"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { Donut, Legend, LineChart } from "@/components/money/charts"
-import { api, currentMonth, debtLeft, eur, eur2, MONTH_NAMES, MONTHS, pct, type FinanceOverview, type WealthOverview } from "@/lib/money-api"
+import { api, currentMonth, debtLeft, eur2, MONTH_NAMES, MONTHS, pct, type FinanceOverview, type WealthOverview } from "@/lib/money-api"
 
 type Product = Parameters<typeof calculateSaleTax>[0] & { status?: string; sellDate?: string | null; purchaseDate?: string | null }
 
@@ -122,14 +122,14 @@ export function HomePage() {
       <section data-anim className="grid gap-4 rounded-[24px] bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.55_0.09_200)] px-6 py-5 text-primary-foreground sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-primary-foreground/75">Patrimonio neto</span>
-          <div className="font-display text-4xl font-extrabold tabular-nums sm:text-5xl">{wealth ? <CountUp value={wealth.netWorth} format={(n) => eur(n)} /> : "—"}</div>
+          <div className="font-display text-4xl font-extrabold tabular-nums sm:text-5xl">{wealth ? <CountUp value={wealth.netWorth} format={(n) => eur2(n)} /> : "—"}</div>
           {yoy !== null && <span className="text-sm text-primary-foreground/80">{pct(yoy)} respecto al cierre de {Number(month.slice(0, 4)) - 1}</span>}
         </div>
         <div className="grid grid-cols-3 gap-4 text-sm">
           {[["Líquido", liquid], ["Invertido", b?.inversiones ?? 0], ["Negocio", business]].map(([l, v]) => (
             <div key={l as string}>
               <span className="block text-[11px] font-semibold uppercase tracking-wider text-primary-foreground/70">{l}</span>
-              <b className="tabular-nums">{eur(v as number)}</b>
+              <b className="tabular-nums">{eur2(v as number)}</b>
             </div>
           ))}
         </div>
@@ -137,14 +137,14 @@ export function HomePage() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          { l: `Ahorro de ${MONTH_NAMES[Number(month.slice(5)) - 1]}`, v: income - expense, s: `${eur(income)} entran · ${eur(expense)} salen`, href: "/finanzas", tone: true },
+          { l: `Ahorro de ${MONTH_NAMES[Number(month.slice(5)) - 1]}`, v: income - expense, s: `${eur2(income)} entran · ${eur2(expense)} salen`, href: "/finanzas", tone: true },
           { l: "Negocio este mes", v: businessProfit, s: "Beneficio de las ventas", href: "/erp-negocio", tone: true },
           { l: "Inversiones", v: portfolio.value, s: portfolio.invested ? `${pct(((portfolio.value - portfolio.invested) / portfolio.invested) * 100)} sobre lo invertido` : "Sin inversiones aún", href: "/inversiones" },
-          { l: "Deudas", v: (b?.teDeben ?? 0) - (b?.debes ?? 0), s: `Debes ${eur(b?.debes ?? 0)} · te deben ${eur(b?.teDeben ?? 0)}`, href: "/finanzas#deudas", tone: true },
+          { l: "Deudas", v: (b?.teDeben ?? 0) - (b?.debes ?? 0), s: `Debes ${eur2(b?.debes ?? 0)} · te deben ${eur2(b?.teDeben ?? 0)}`, href: "/finanzas#deudas", tone: true },
         ].map((k) => (
           <Link key={k.l} href={k.href} data-anim className="glass group grid gap-1 rounded-[20px] px-5 py-4 transition-colors hover:border-primary/40">
             <span className="flex items-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{k.l}<ArrowUpRight className="ml-auto size-3.5 opacity-0 transition-opacity group-hover:opacity-100" /></span>
-            <span className={cn("font-display text-2xl font-extrabold tabular-nums", k.tone && k.v < 0 && "text-red-400")}>{eur(k.v)}</span>
+            <span className={cn("font-display text-2xl font-extrabold tabular-nums", k.tone && k.v < 0 && "text-red-400")}>{eur2(k.v)}</span>
             <span className="truncate text-xs text-muted-foreground">{k.s}</span>
           </Link>
         ))}
@@ -207,8 +207,8 @@ export function HomePage() {
             return (
               <div key={y} className="flex items-center gap-3 border-b border-border py-2 text-[13.5px] last:border-0">
                 <span className="w-12 font-semibold tabular-nums">{y}</span>
-                <b className="tabular-nums">{eur(v)}</b>
-                {diff !== null && <span className={cn("ml-auto text-xs tabular-nums", diff >= 0 ? "text-emerald-400" : "text-red-400")}>{diff >= 0 ? "+" : ""}{eur(diff)}</span>}
+                <b className="tabular-nums">{eur2(v)}</b>
+                {diff !== null && <span className={cn("ml-auto text-xs tabular-nums", diff >= 0 ? "text-emerald-400" : "text-red-400")}>{diff >= 0 ? "+" : ""}{eur2(diff)}</span>}
               </div>
             )
           })}
