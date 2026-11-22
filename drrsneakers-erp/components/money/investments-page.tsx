@@ -372,7 +372,7 @@ function InvestmentDialog({ dialog, onClose, onSaved, onEditTx }: { dialog: Dial
                 ))}
               </div>
             )}
-            <p className="mt-1 text-[11px] text-muted-foreground">Solo precios en euros. Al guardar se descarga el precio y el último año de cierres.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">Si cotiza en dólares u otra moneda, el precio se pasa a euros automáticamente. Al guardar se descarga el precio y el último año de cierres.</p>
           </div>
         )}
         {item && (

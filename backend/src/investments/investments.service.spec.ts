@@ -50,21 +50,75 @@ describe('PricesService', () => {
     });
   });
 
-  it('rechaza símbolos de Yahoo que no cotizan en euros', async () => {
-    global.fetch = jest.fn(() =>
-      reply({
-        chart: {
-          result: [
-            {
-              meta: { regularMarketPrice: 10, currency: 'USD' },
-              timestamp: [],
-              indicators: { quote: [{ close: [] }] },
-            },
-          ],
-          error: null,
+  const chart = (
+    price: number,
+    currency: string,
+    ts: number[],
+    closes: number[],
+  ) => ({
+    chart: {
+      result: [
+        {
+          meta: { regularMarketPrice: price, currency },
+          timestamp: ts,
+          indicators: { quote: [{ close: closes }] },
         },
-      }),
+      ],
+      error: null,
+    },
+  });
+  // 2026-01-05 y 2026-01-12 (lunes)
+  const W1 = 1767571200,
+    W2 = 1768176000;
+
+  it('convierte a euros un ETF que cotiza en dólares', async () => {
+    global.fetch = jest.fn((url: string) => {
+      const fx = url.includes('USDEUR%3DX') || url.includes('USDEUR=X');
+      const daily = url.includes('range=5d');
+      if (fx)
+        return reply(
+          daily
+            ? chart(0.9, 'EUR', [W1, W2], [0.8, 0.85])
+            : chart(0.9, 'EUR', [W1, W2], [0.8, 0.85]),
+        );
+      return reply(
+        daily
+          ? chart(110, 'USD', [W1, W2], [100, 105])
+          : chart(110, 'USD', [W1, W2], [100, 105]),
+      );
+    }) as unknown as typeof fetch;
+    const q = await svc.yahoo('VOO');
+    expect(q.price).toBeCloseTo(99, 6); // 110 $ × 0,9
+    expect(q.prevClose).toBeCloseTo(100 * 0.8, 6); // cierre anterior × cambio anterior
+    expect(q.history).toEqual([
+      ['2026-01-05', 80],
+      ['2026-01-12', 89.25],
+    ]);
+    expect(q.convertedFrom).toBe('USD');
+  });
+
+  it('pasa los peniques a libras antes de convertir', async () => {
+    global.fetch = jest.fn((url: string) =>
+      reply(
+        url.includes('GBPEUR')
+          ? chart(1.2, 'EUR', [], [])
+          : chart(500, 'GBp', [], []),
+      ),
     ) as unknown as typeof fetch;
-    await expect(svc.yahoo('VOO')).rejects.toThrow(/USD/);
+    const q = await svc.yahoo('VUSA.L');
+    expect(q.price).toBeCloseTo(6, 6); // 500 p = 5 £ × 1,2
+  });
+
+  it('falla con un mensaje claro si no hay cambio de moneda', async () => {
+    global.fetch = jest.fn((url: string) =>
+      url.includes('EUR%3DX') || url.includes('EUR=X')
+        ? Promise.resolve({
+            ok: false,
+            status: 404,
+            json: () => Promise.resolve({}),
+          })
+        : reply(chart(10, 'USD', [], [])),
+    ) as unknown as typeof fetch;
+    await expect(svc.yahoo('VOO')).rejects.toThrow(/USD→EUR/);
   });
 });

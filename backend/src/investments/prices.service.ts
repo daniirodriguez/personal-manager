@@ -4,6 +4,9 @@ export interface Quote {
   price: number;
   prevClose: number | null;
   history: [string, number][]; // cierres semanales del último año
+  currency?: string;
+  /** Moneda original si el precio se ha convertido a euros. */
+  convertedFrom?: string;
 }
 
 const TIMEOUT = 15_000;
@@ -12,7 +15,8 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (ERP personal)' };
 /**
  * Precios de mercado (datos públicos, sin claves):
  * - Kraken: criptomonedas por par (XBTEUR, ETHEUR…).
- * - Yahoo Finance: ETF y fondos por símbolo (SXR8.DE, 0P00000SUJ.F…).
+ * - Yahoo Finance: ETF y fondos por símbolo (SXR8.DE, 0P00000SUJ.F…); si no
+ *   cotizan en euros, se convierten con el cambio de Yahoo (USDEUR=X…).
  */
 @Injectable()
 export class PricesService {
@@ -47,7 +51,58 @@ export class PricesService {
     return { price: Number(row.c[0]), prevClose: Number(row.o), history };
   }
 
+  /**
+   * Precio de un símbolo de Yahoo, siempre en euros. Si cotiza en otra moneda
+   * (por ejemplo, un ETF en dólares) se convierte con el cambio del día y, en
+   * el histórico, con el cambio de cada semana.
+   */
   async yahoo(symbol: string): Promise<Quote> {
+    const q = await this.yahooChart(symbol);
+    if (!q.currency || q.currency === 'EUR') return q;
+    // Algunas bolsas cotizan en la fracción de la moneda (peniques, centavos…).
+    const minor: Record<string, string> = {
+      GBp: 'GBP',
+      GBX: 'GBP',
+      ZAc: 'ZAR',
+      ILA: 'ILS',
+    };
+    const base = minor[q.currency] ?? q.currency.toUpperCase();
+    const div = minor[q.currency] ? 100 : 1;
+    let fx: Quote | null = null;
+    try {
+      fx = await this.yahooChart(`${base}EUR=X`);
+    } catch {
+      fx = null;
+    }
+    if (!fx?.price)
+      throw new Error(
+        `Yahoo: no he podido obtener el cambio ${base}→EUR para convertir el precio.`,
+      );
+    const rateAt = (date: string) => {
+      let r: number | null = null;
+      for (const [d, v] of fx.history) {
+        if (d > date) break;
+        r = v;
+      }
+      return r ?? fx.history[0]?.[1] ?? fx.price;
+    };
+    const conv = (v: number, rate: number) =>
+      Math.round((v / div) * rate * 1e6) / 1e6;
+    return {
+      price: conv(q.price, fx.price),
+      prevClose:
+        q.prevClose != null
+          ? conv(q.prevClose, fx.prevClose ?? fx.price)
+          : null,
+      history: q.history.map(([d, v]) => [d, conv(v, rateAt(d))]),
+      currency: 'EUR',
+      convertedFrom: q.currency,
+    };
+  }
+
+  private async yahooChart(
+    symbol: string,
+  ): Promise<Quote & { currency?: string }> {
     const s = encodeURIComponent(symbol.trim());
     const data = (await this.json(
       `https://query1.finance.yahoo.com/v8/finance/chart/${s}?range=1y&interval=1wk`,
@@ -71,11 +126,6 @@ export class PricesService {
     const r = data.chart.result?.[0];
     if (!r)
       throw new Error(`Yahoo: ${data.chart.error?.description ?? 'sin datos'}`);
-    if (r.meta.currency && r.meta.currency !== 'EUR') {
-      throw new Error(
-        `Yahoo: el símbolo cotiza en ${r.meta.currency}, usa uno en euros.`,
-      );
-    }
     const closes = r.indicators.quote[0]?.close ?? [];
     const history = (r.timestamp ?? [])
       .map(
@@ -101,6 +151,7 @@ export class PricesService {
       price: r.meta.regularMarketPrice,
       prevClose: dc.length > 1 ? dc[dc.length - 2] : null,
       history,
+      currency: r.meta.currency,
     };
   }
 
