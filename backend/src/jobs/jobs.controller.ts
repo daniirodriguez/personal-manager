@@ -13,6 +13,8 @@ import { Public } from '../auth/public.decorator';
 import { MailService } from '../mail/mail.service';
 import { ReservationRemindersService } from '../products/reservation-reminders.service';
 import { ReturnRemindersService } from '../products/return-reminders.service';
+import { InvestmentsService } from '../investments/investments.service';
+import { WealthService } from '../wealth/wealth.service';
 
 /**
  * Tareas que lanza un programador externo (GitHub Actions) con una clave.
@@ -31,6 +33,8 @@ export class JobsController {
     private readonly mail: MailService,
     private readonly reservations: ReservationRemindersService,
     private readonly returns: ReturnRemindersService,
+    private readonly investments: InvestmentsService,
+    private readonly wealth: WealthService,
   ) {}
 
   private checkSecret(provided: string | undefined) {
@@ -62,7 +66,14 @@ export class JobsController {
 
     const reservations = await this.reservations.checkReservationReleases();
     const returns = await this.returns.checkReturnDeadlines();
-    const result = { reservations, returns };
+    // Precios y foto diaria del patrimonio: si fallan, los avisos ya se han enviado.
+    const prices = await this.investments.refreshAll().catch((e: unknown) => ({
+      error: e instanceof Error ? e.message : 'error',
+    }));
+    const snapshot = await this.wealth.takeSnapshot().catch((e: unknown) => ({
+      error: e instanceof Error ? e.message : 'error',
+    }));
+    const result = { reservations, returns, prices, snapshot };
     this.logger.log(`Revisión diaria: ${JSON.stringify(result)}`);
     return result;
   }

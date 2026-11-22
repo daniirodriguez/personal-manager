@@ -9,6 +9,9 @@ import { MailModule } from './mail/mail.module';
 import { JobsController } from './jobs/jobs.controller';
 import { InvoicesModule } from './invoices/invoices.module';
 import { AccountsModule } from './accounts/accounts.module';
+import { FinanceModule } from './finance/finance.module';
+import { InvestmentsModule } from './investments/investments.module';
+import { WealthModule } from './wealth/wealth.module';
 
 @Module({
   imports: [
@@ -19,6 +22,9 @@ import { AccountsModule } from './accounts/accounts.module';
     ProductsModule,
     InvoicesModule,
     AccountsModule,
+    FinanceModule,
+    InvestmentsModule,
+    WealthModule,
   ],
   controllers: [AppController, JobsController],
   providers: [AppService],

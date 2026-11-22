@@ -35,6 +35,8 @@ import { AppModule } from './../src/app.module';
 import { createValidationPipe } from './../src/validation';
 import { TokenVerifierService } from './../src/auth/token-verifier.service';
 import { MailService } from './../src/mail/mail.service';
+import { InvestmentsService } from './../src/investments/investments.service';
+import { WealthService } from './../src/wealth/wealth.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { ReservationRemindersService } from './../src/products/reservation-reminders.service';
 import { ReturnRemindersService } from './../src/products/return-reminders.service';
@@ -90,6 +92,12 @@ describe('API (e2e, sin servicios externos)', () => {
     checkReservationReleases: jest.fn().mockResolvedValue(2),
   };
   const returns = { checkReturnDeadlines: jest.fn().mockResolvedValue(1) };
+  const investments = {
+    refreshAll: jest.fn().mockResolvedValue({ updated: 3, total: 3 }),
+  };
+  const wealth = {
+    takeSnapshot: jest.fn().mockResolvedValue({ netWorth: 12000 }),
+  };
 
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
@@ -105,6 +113,10 @@ describe('API (e2e, sin servicios externos)', () => {
       .useValue(reservations)
       .overrideProvider(MailService)
       .useValue(mail)
+      .overrideProvider(InvestmentsService)
+      .useValue(investments)
+      .overrideProvider(WealthService)
+      .useValue(wealth)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -145,7 +157,12 @@ describe('API (e2e, sin servicios externos)', () => {
         .post('/jobs/daily')
         .set('x-jobs-secret', 'clave-de-prueba')
         .expect(200)
-        .expect({ reservations: 2, returns: 1 });
+        .expect({
+          reservations: 2,
+          returns: 1,
+          prices: { updated: 3, total: 3 },
+          snapshot: { netWorth: 12000 },
+        });
     });
 
     it('si falta configurar el correo → 503 y no reserva avisos', async () => {
@@ -327,6 +344,25 @@ describe('API (e2e, sin servicios externos)', () => {
         .send(body)
         .expect(400);
       expect(prisma.product.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('finanzas, inversiones y patrimonio', () => {
+    it.each(['/finance?month=2026-11', '/investments', '/wealth'])(
+      'el invitado no puede leer %s',
+      async (path) => {
+        await request(app.getHttpServer())
+          .get(path)
+          .set(as('token-guest'))
+          .expect(403);
+      },
+    );
+
+    it('el mes debe tener formato AAAA-MM', async () => {
+      await request(app.getHttpServer())
+        .get('/finance?month=noviembre')
+        .set(as('token-admin'))
+        .expect(400);
     });
   });
 

@@ -258,3 +258,157 @@ model Account {
 
   @@index([sectionId])
 }
+
+// --- FINANZAS PERSONALES -------------------------------------------------------
+
+enum FinAccountKind {
+  BANCO
+  EFECTIVO
+  CREDITO // Klarna, tarjetas de crédito: saldo negativo si debes
+  HUCHA // dinero apartado para algo (viaje, paga…)
+  OTRO
+}
+
+model FinAccount {
+  id               String         @id @default(uuid())
+  name             String         @unique
+  kind             FinAccountKind @default(BANCO)
+  balance          Float          @default(0)
+  balanceUpdatedAt DateTime?
+  order            Int            @default(0)
+  archived         Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  entries          FinEntry[]
+}
+
+enum BudgetBlock {
+  INGRESOS
+  VITALES
+  EXTRAORDINARIOS
+}
+
+model BudgetCategory {
+  id            String      @id @default(uuid())
+  name          String
+  block         BudgetBlock
+  monthlyBudget Float?
+  order         Int         @default(0)
+  archived      Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  entries       FinEntry[]
+
+  @@unique([block, name])
+}
+
+// Una anotación: un importe (siempre positivo) en una categoría.
+model FinEntry {
+  id         String         @id @default(uuid())
+  categoryId String
+  category   BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  amount     Float
+  date       DateTime       @db.Date
+  accountId  String?
+  account    FinAccount?    @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@index([date])
+}
+
+enum DebtDirection {
+  DEBO
+  ME_DEBEN
+}
+
+model Debt {
+  id        String        @id @default(uuid())
+  person    String
+  direction DebtDirection
+  total     Float
+  note      String?
+  since     DateTime      @db.Date
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  payments  DebtPayment[]
+}
+
+model DebtPayment {
+  id        String   @id @default(uuid())
+  debtId    String
+  debt      Debt     @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  amount    Float
+  date      DateTime @db.Date
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+// --- INVERSIONES ---------------------------------------------------------------
+
+enum InvestmentKind {
+  FONDO
+  ETF
+  CRIPTO
+  ACCION
+  OTRO
+}
+
+enum PriceSource {
+  KRAKEN // par de Kraken, p. ej. XBTEUR
+  YAHOO // símbolo de Yahoo Finance, p. ej. SXR8.DE o 0P00000SUJ.F
+  MANUAL
+}
+
+model InvestmentAsset {
+  id          String         @id @default(uuid())
+  name        String
+  broker      String // MyInvestor, Trade Republic, Kraken Pro…
+  kind        InvestmentKind
+  isin        String?
+  priceSource PriceSource    @default(MANUAL)
+  quoteSymbol String?
+  lastPrice   Float?
+  prevClose   Float?
+  lastPriceAt DateTime?
+  priceError  String?
+  history     Json? // [[fecha ISO, cierre], …] semanal, para gráficos
+  archived    Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  txs         InvestmentTx[]
+}
+
+enum InvestmentTxType {
+  COMPRA
+  VENTA
+}
+
+model InvestmentTx {
+  id        String           @id @default(uuid())
+  assetId   String
+  asset     InvestmentAsset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  type      InvestmentTxType
+  date      DateTime         @db.Date
+  units     Float
+  price     Float // precio por unidad en euros
+  fee       Float            @default(0)
+  note      String?
+  createdAt DateTime         @default(now())
+
+  @@index([assetId, date])
+}
+
+// --- PATRIMONIO ----------------------------------------------------------------
+
+// Foto diaria (o anual, si viene de la hoja PN) del patrimonio y la cartera.
+model WealthSnapshot {
+  id        String   @id @default(uuid())
+  date      DateTime @unique @db.Date
+  netWorth  Float
+  portfolio Float?
+  invested  Float?
+  breakdown Json?
+  source    String   @default("diaria") // «diaria» o «importada»
+  createdAt DateTime @default(now())
+}
