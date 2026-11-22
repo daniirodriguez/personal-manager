@@ -1,8 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { AlertTriangle, Pencil, Plus, RefreshCw, Search } from "lucide-react"
 import { gsap } from "gsap"
+import { Flip } from "gsap/Flip"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadError } from "@/components/load-error"
@@ -26,6 +27,8 @@ import {
   type PriceSource,
   type SearchResult,
 } from "@/lib/money-api"
+
+gsap.registerPlugin(Flip)
 
 const COLORS = ["#3fc1bd", "#7dd3fc", "#a78bfa", "#fbbf24", "#f472b6", "#4ade80", "#fb923c"]
 const BROKERS = ["MyInvestor", "Trade Republic", "Kraken Pro"]
@@ -94,9 +97,25 @@ export function InvestmentsPage() {
           const day = a.prevClose && a.lastPrice ? (a.lastPrice - a.prevClose) * pos.units : 0
           const dayPct = a.prevClose && a.lastPrice ? ((a.lastPrice - a.prevClose) / a.prevClose) * 100 : 0
           return { a, ...pos, price, value, gain: value - pos.cost, gainPct: pos.cost ? ((value - pos.cost) / pos.cost) * 100 : 0, day, dayPct }
-        }),
+        })
+        // De más a menos invertido; a igual inversión, por valor y luego por nombre.
+        .sort((x, y) => y.cost - x.cost || y.value - x.value || x.a.name.localeCompare(y.a.name, "es")),
     [assets],
   )
+
+  // Cuando cambia el orden, cada fila se desliza suavemente desde su sitio anterior.
+  const listRef = useRef<HTMLDivElement>(null)
+  const flipState = useRef<Flip.FlipState | null>(null)
+  const order = rows.map((r) => r.a.id).join(",")
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const targets = list.querySelectorAll("[data-flip-id]")
+    if (flipState.current && !prefersReducedMotion()) {
+      Flip.from(flipState.current, { targets, duration: 0.6, ease: "power3.inOut", absolute: false, onEnter: (els) => gsap.fromTo(els, { opacity: 0 }, { opacity: 1, duration: 0.4 }) })
+    }
+    flipState.current = Flip.getState(targets)
+  }, [order])
 
   // Evolución de la cartera: cierres semanales × unidades que tenías ese día.
   const evolution = useMemo(() => {
@@ -213,8 +232,9 @@ export function InvestmentsPage() {
       <section data-anim className="glass overflow-hidden rounded-[20px]">
         <h2 className="border-b border-border px-5 py-3 text-[15px] font-bold">Posiciones</h2>
         {assets && !rows.length && <p className="px-5 py-4 text-sm text-muted-foreground">Sin activos todavía. Pulsa «Añadir activo»: para fondos y ETFs busca por ISIN; para cripto usa el par de Kraken (BTCEUR, ETHEUR…).</p>}
+        <div ref={listRef}>
         {rows.map((r) => (
-          <div key={r.a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-border px-5 py-3 last:border-0 md:grid-cols-[minmax(0,2fr)_100px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div key={r.a.id} data-flip-id={r.a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-border px-5 py-3 last:border-0 md:grid-cols-[minmax(0,2fr)_100px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
             <button type="button" onClick={() => setDialog({ kind: "asset", item: r.a })} className="min-w-0 text-left" title="Editar activo y operaciones">
               <span className="block truncate text-[13.5px] font-semibold hover:underline">{r.a.name}</span>
               <span className="block truncate text-[11px] text-muted-foreground">{r.a.broker} · {KIND_LABELS[r.a.kind]} · {units(r.units)} uds.{r.a.priceError ? " · ⚠ precio sin actualizar" : ""}</span>
@@ -226,6 +246,7 @@ export function InvestmentsPage() {
             <Button size="sm" variant="outline" className="col-span-2 h-8 justify-self-start rounded-full md:col-span-1 md:justify-self-end" onClick={() => setDialog({ kind: "tx", asset: r.a })}><Plus className="size-3.5" /> Operación</Button>
           </div>
         ))}
+        </div>
       </section>
 
       {dialog && <InvestmentDialog dialog={dialog} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} onEditTx={(asset, item) => setDialog({ kind: "tx", asset, item })} />}
