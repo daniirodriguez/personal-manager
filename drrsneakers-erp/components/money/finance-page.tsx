@@ -19,7 +19,6 @@ import {
   BLOCK_LABELS,
   currentMonth,
   debtLeft,
-  eur,
   eur2,
   MONTH_NAMES,
   MONTHS,
@@ -161,13 +160,13 @@ export function FinancePage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           { l: "Ahorro del mes", v: income - expense, s: "Ingresos − gastos", hero: true },
-          { l: "Ingresos", v: income, s: `de ${eur(blockBudget("INGRESOS"))} previstos` },
-          { l: "Gastos", v: expense, s: `de ${eur(blockBudget("VITALES") + blockBudget("EXTRAORDINARIOS"))} de presupuesto` },
+          { l: "Ingresos", v: income, s: `de ${eur2(blockBudget("INGRESOS"))} previstos` },
+          { l: "Gastos", v: expense, s: `de ${eur2(blockBudget("VITALES") + blockBudget("EXTRAORDINARIOS"))} de presupuesto` },
           { l: "Dinero en cuentas", v: totalAccounts, s: `${accounts.length} cuentas` },
         ].map((k) => (
           <div key={k.l} data-anim className={cn("glass grid gap-1 rounded-[20px] px-5 py-4", k.hero && "border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] text-primary-foreground")}>
             <span className={cn("text-[11px] font-semibold uppercase tracking-wider", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.l}</span>
-            <span className={cn("font-display text-2xl font-extrabold tabular-nums", !k.hero && k.l === "Ahorro del mes" && k.v < 0 && "text-red-400")}>{eur(k.v)}</span>
+            <span className={cn("font-display text-2xl font-extrabold tabular-nums", !k.hero && k.l === "Ahorro del mes" && k.v < 0 && "text-red-400")}>{eur2(k.v)}</span>
             <span className={cn("text-xs", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.s}</span>
           </div>
         ))}
@@ -187,7 +186,7 @@ export function FinancePage() {
               <section key={b} data-anim className="glass overflow-hidden rounded-[20px]">
                 <header className="flex items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
                   <h2 className="text-[15px] font-bold">{BLOCK_LABELS[b]}</h2>
-                  <span className="ml-auto text-[13px] text-muted-foreground"><b className="text-foreground tabular-nums">{eur(blockSum(b))}</b>{blockBudget(b) ? ` de ${eur(blockBudget(b))}` : ""}</span>
+                  <span className="ml-auto text-[13px] text-muted-foreground"><b className="text-foreground tabular-nums">{eur2(blockSum(b))}</b>{blockBudget(b) ? ` de ${eur2(blockBudget(b))}` : ""}</span>
                   <button type="button" aria-label={`Añadir categoría a ${BLOCK_LABELS[b]}`} title="Añadir categoría" onClick={() => setDialog({ kind: "category", block: b })} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"><Plus className="size-4" /></button>
                 </header>
                 {list.map((c) => {
@@ -201,7 +200,7 @@ export function FinancePage() {
                       <div className="order-last col-span-3 h-2 overflow-hidden rounded-full bg-muted sm:order-none sm:col-span-1">
                         <div data-fill className={cn("h-full rounded-full bg-linear-to-r", tone)} style={{ width: `${p}%` }} />
                       </div>
-                      <span className="text-right text-[13px] tabular-nums"><b>{eur(spent)}</b>{budget ? <span className="text-muted-foreground"> / {eur(budget)}</span> : null}</span>
+                      <span className="text-right text-[13px] tabular-nums"><b>{eur2(spent)}</b>{budget ? <span className="text-muted-foreground"> / {eur2(budget)}</span> : null}</span>
                       <button type="button" aria-label={`Anotar en ${c.name}`} onClick={() => setDialog({ kind: "entry", categoryId: c.id })} className="grid size-8 place-items-center rounded-xl border border-border text-muted-foreground hover:bg-accent hover:text-foreground"><Plus className="size-4" /></button>
                     </div>
                   )
@@ -264,7 +263,7 @@ export function FinancePage() {
 
       <section data-anim className="glass rounded-[20px] px-5 py-4">
         <h2 className="mb-2 text-[15px] font-bold">Ahorro por mes · {y}</h2>
-        <BarChart values={(data?.months ?? []).map((x) => Math.round(x.income - x.expense))} labels={MONTHS} label={`Ahorro por mes en ${y}`} highlight={m - 1} />
+        <BarChart values={(data?.months ?? []).map((x) => Math.round((x.income - x.expense) * 100) / 100)} labels={MONTHS} label={`Ahorro por mes en ${y}`} highlight={m - 1} />
       </section>
 
       <section data-anim className="glass overflow-hidden rounded-[20px]">
