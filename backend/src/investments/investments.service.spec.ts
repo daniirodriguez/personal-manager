@@ -2,6 +2,7 @@ jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 
 import { position } from './investments.service';
 import { PricesService } from './prices.service';
+import { parseEurostat } from './inflation.service';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
@@ -120,5 +121,22 @@ describe('PricesService', () => {
         : reply(chart(10, 'USD', [], [])),
     ) as unknown as typeof fetch;
     await expect(svc.yahoo('VOO')).rejects.toThrow(/USD→EUR/);
+  });
+});
+
+describe('parseEurostat', () => {
+  it('ordena los meses y descarta los que no tienen valor', () => {
+    const r = parseEurostat({
+      value: { '0': 133.48, '2': 134.13 },
+      dimension: {
+        time: {
+          category: { index: { '2026-10': 2, '2026-09': 0, '2026-08': 1 } },
+        },
+      },
+    });
+    expect(r.series).toEqual([
+      ['2026-09', 133.48],
+      ['2026-10', 134.13],
+    ]);
   });
 });

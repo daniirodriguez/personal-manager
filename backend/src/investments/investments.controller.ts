@@ -12,6 +12,7 @@ import { PartialType } from '@nestjs/mapped-types';
 import { AdminOnly } from '../auth/admin-only.decorator';
 import { AssetDto, SearchDto, TxDto } from './investments.dto';
 import { InvestmentsService } from './investments.service';
+import { InflationService } from './inflation.service';
 
 class UpdateAssetDto extends PartialType(AssetDto) {}
 class UpdateTxDto extends PartialType(TxDto) {}
@@ -19,13 +20,19 @@ class UpdateTxDto extends PartialType(TxDto) {}
 @AdminOnly()
 @Controller('investments')
 export class InvestmentsController {
-  constructor(private readonly investments: InvestmentsService) {}
+  constructor(
+    private readonly investments: InvestmentsService,
+    private readonly inflation: InflationService,
+  ) {}
 
   @Get() list() {
     return this.investments.list();
   }
   @Get('search') search(@Query() q: SearchDto) {
     return this.investments.search(q.q);
+  }
+  @Get('inflation') getInflation() {
+    return this.inflation.get();
   }
   @Post('refresh') refresh() {
     return this.investments.refreshAll();

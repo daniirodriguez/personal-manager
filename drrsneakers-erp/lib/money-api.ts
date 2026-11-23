@@ -71,15 +71,38 @@ export const currentMonth = () => todayIso().slice(0, 7)
 export const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 export const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
-/** Unidades y coste (medio ponderado) de un activo a partir de sus operaciones, hasta una fecha. */
-export function positionOf(txs: InvestmentTx[], until?: string) {
+export interface Inflation { series: [string, number][]; source: string }
+
+/**
+ * Factor para pasar euros de una fecha a euros de hoy según el IPCA:
+ * índice del último mes publicado ÷ índice del mes de la fecha.
+ */
+export function inflationFactor(inf: Inflation | null) {
+  const series = inf?.series ?? []
+  if (!series.length) return null
+  const map = new Map(series)
+  const [firstMonth, firstValue] = series[0]
+  const [lastMonth, lastValue] = series[series.length - 1]
+  return (date: string) => {
+    const m = date.slice(0, 7)
+    if (m >= lastMonth) return 1
+    const v = m < firstMonth ? firstValue : map.get(m)
+    return v ? lastValue / v : 1
+  }
+}
+
+/**
+ * Unidades y coste (medio ponderado) de un activo a partir de sus operaciones, hasta una fecha.
+ * Con `factor`, el coste de cada operación se expresa en euros de hoy (ajustado a la inflación).
+ */
+export function positionOf(txs: InvestmentTx[], until?: string, factor?: (date: string) => number) {
   let units = 0
   let cost = 0
   for (const t of [...txs].sort((a, b) => a.date.localeCompare(b.date))) {
     if (until && t.date.slice(0, 10) > until) break
     if (t.type === "COMPRA") {
       units += t.units
-      cost += t.units * t.price + t.fee
+      cost += (t.units * t.price + t.fee) * (factor ? factor(t.date) : 1)
     } else {
       const avg = units > 0 ? cost / units : 0
       units -= t.units

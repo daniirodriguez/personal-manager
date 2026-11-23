@@ -20,6 +20,9 @@ import {
   KIND_LABELS,
   pct,
   positionOf,
+  inflationFactor,
+  MONTH_NAMES,
+  type Inflation,
   todayIso,
   type Asset,
   type InvestmentKind,
@@ -65,6 +68,7 @@ export function InvestmentsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [groupBy, setGroupBy] = useState<"broker" | "kind">("broker")
+  const [inflation, setInflation] = useState<Inflation | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const animated = useRef(false)
 
@@ -79,6 +83,11 @@ export function InvestmentsPage() {
   useEffect(() => {
     if (role === "admin") load()
   }, [role, load])
+  // IPCA de España para la ganancia real. Si no llega, simplemente no se muestra.
+  useEffect(() => {
+    if (role === "admin") api<Inflation>("/investments/inflation").then(setInflation).catch(() => setInflation(null))
+  }, [role])
+  const factor = useMemo(() => inflationFactor(inflation), [inflation])
 
   useEffect(() => {
     if (animated.current || !assets || !rootRef.current || prefersReducedMotion()) return
@@ -96,11 +105,13 @@ export function InvestmentsPage() {
           const value = pos.units * price
           const day = a.prevClose && a.lastPrice ? (a.lastPrice - a.prevClose) * pos.units : 0
           const dayPct = a.prevClose && a.lastPrice ? ((a.lastPrice - a.prevClose) / a.prevClose) * 100 : 0
-          return { a, ...pos, price, value, gain: value - pos.cost, gainPct: pos.cost ? ((value - pos.cost) / pos.cost) * 100 : 0, day, dayPct }
+          // Coste en euros de hoy: cada compra ajustada por la inflación desde su mes.
+          const realCost = factor ? positionOf(a.txs, undefined, factor).cost : null
+          return { a, ...pos, realCost, price, value, gain: value - pos.cost, gainPct: pos.cost ? ((value - pos.cost) / pos.cost) * 100 : 0, day, dayPct }
         })
         // De más a menos valor actual (unidades × precio de hoy); a igual valor, por lo invertido y luego por nombre.
         .sort((x, y) => y.value - x.value || y.cost - x.cost || x.a.name.localeCompare(y.a.name, "es")),
-    [assets],
+    [assets, factor],
   )
 
   // Cuando cambia el orden, cada fila se desliza suavemente desde su sitio anterior.
@@ -135,6 +146,12 @@ export function InvestmentsPage() {
   const value = rows.reduce((s, r) => s + r.value, 0)
   const invested = rows.reduce((s, r) => s + r.cost, 0)
   const gain = value - invested
+  const realInvested = factor ? rows.reduce((s, r) => s + (r.realCost ?? r.cost), 0) : null
+  const realGain = realInvested !== null ? value - realInvested : null
+  const lastCpi = inflation?.series.at(-1)?.[0]
+  const realTitle = realInvested !== null && lastCpi
+    ? `Entre paréntesis, la ganancia real: descontando la inflación (IPCA de España, Eurostat, último dato ${MONTH_NAMES[Number(lastCpi.slice(5)) - 1]} ${lastCpi.slice(0, 4)}). Lo invertido equivale hoy a ${eur2(realInvested)}.`
+    : undefined
   const day = rows.reduce((s, r) => s + r.day, 0)
   const lastUpdate = (assets ?? []).map((a) => a.lastPriceAt).filter(Boolean).sort().pop() ?? null
   const withErrors = rows.filter((r) => r.a.priceError)
@@ -186,16 +203,31 @@ export function InvestmentsPage() {
         </div>
         {[
           { l: "Invertido", v: eur2(invested), s: "Coste de lo que tienes" },
-          { l: "Ganancia", v: eur2(gain), s: invested ? pct((gain / invested) * 100) : "—", tone: gain },
+          {
+            l: "Ganancia",
+            v: eur2(gain),
+            s: invested ? pct((gain / invested) * 100) : "—",
+            tone: gain,
+            real: realGain !== null && realInvested ? { v: eur2(realGain), s: pct((realGain / realInvested) * 100), tone: realGain } : undefined,
+            title: realTitle,
+          },
           { l: "Hoy", v: eur2(day), s: value - day ? pct((day / (value - day)) * 100) : "—", tone: day },
         ].map((k) => (
-          <div key={k.l} data-anim className="glass grid gap-1 rounded-[20px] px-5 py-4">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{k.l}</span>
-            <span className={cn("font-display text-2xl font-extrabold tabular-nums", k.tone !== undefined && (k.tone >= 0 ? "text-emerald-400" : "text-red-400"))}>{k.v}</span>
-            <span className={cn("text-xs", k.tone !== undefined ? (k.tone >= 0 ? "text-emerald-400/80" : "text-red-400/80") : "text-muted-foreground")}>{k.s}</span>
+          <div key={k.l} data-anim className="glass grid gap-1 rounded-[20px] px-5 py-4" title={"title" in k ? k.title : undefined}>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{k.l}{"real" in k && k.real ? <span className="font-normal normal-case tracking-normal"> · (real)</span> : null}</span>
+            <span className="flex flex-wrap items-baseline gap-x-1.5">
+              <span className={cn("font-display text-2xl font-extrabold tabular-nums", k.tone !== undefined && (k.tone >= 0 ? "text-emerald-400" : "text-red-400"))}>{k.v}</span>
+              {"real" in k && k.real && <span className={cn("text-sm font-bold tabular-nums", k.real.tone >= 0 ? "text-emerald-400" : "text-red-400")}>({k.real.v})</span>}
+            </span>
+            <span className={cn("text-xs", k.tone !== undefined ? (k.tone >= 0 ? "text-emerald-400/80" : "text-red-400/80") : "text-muted-foreground")}>
+              {k.s}
+              {"real" in k && k.real && <span className={k.real.tone >= 0 ? "text-emerald-400/80" : "text-red-400/80"}> ({k.real.s})</span>}
+            </span>
           </div>
         ))}
       </div>
+
+      {realTitle && <p className="-mt-2 text-xs text-muted-foreground">{realTitle}</p>}
 
       {withErrors.length > 0 && (
         <div className="flex items-start gap-2 rounded-2xl border border-amber-300/30 bg-amber-300/5 px-4 py-3 text-sm text-amber-200">
