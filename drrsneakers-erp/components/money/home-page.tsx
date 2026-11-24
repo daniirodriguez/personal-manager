@@ -2,18 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowUpRight, HandCoins, RefreshCw } from "lucide-react"
+import { ArrowUpRight, HandCoins } from "lucide-react"
 import { gsap } from "gsap"
 import { LoadError } from "@/components/load-error"
 import { useUserRole } from "@/components/auth-guard"
 import { CountUp } from "@/components/count-up"
-import { notify } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { fetchProductList } from "@/lib/api"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { Donut, Legend, LineChart } from "@/components/money/charts"
-import { api, currentMonth, debtLeft, eur2, MONTH_NAMES, MONTHS, pct, PN_INCLUDES_LABELS, type FinanceOverview, type PnIncludes, type Snapshot, type WealthOverview } from "@/lib/money-api"
+import { api, currentMonth, debtLeft, eur2, MONTH_NAMES, MONTHS, pct, type FinanceOverview, type WealthOverview } from "@/lib/money-api"
 
 type Product = Parameters<typeof calculateSaleTax>[0] & { status?: string; sellDate?: string | null; purchaseDate?: string | null }
 
@@ -70,38 +69,12 @@ export function HomePage() {
     return { values: keys.map((k) => Math.round(byKey.get(k)!)), labels: keys.map(label) }
   }, [wealth, range, month])
 
-  // Por año: la última foto de cada año; el año en curso, el patrimonio de hoy.
   const years = useMemo(() => {
-    const byYear = new Map<number, [number, Snapshot | undefined]>()
-    for (const s of wealth?.snapshots ?? []) byYear.set(Number(s.date.slice(0, 4)), [s.netWorth, s])
-    if (wealth) byYear.set(Number(month.slice(0, 4)), [wealth.netWorth, undefined])
-    return [...byYear].map(([y, [v, snap]]) => [y, v, snap] as const).sort((a, b) => b[0] - a[0])
+    const byYear = new Map<number, number>()
+    for (const s of wealth?.snapshots ?? []) byYear.set(Number(s.date.slice(0, 4)), s.netWorth)
+    if (wealth) byYear.set(Number(month.slice(0, 4)), wealth.netWorth)
+    return [...byYear].sort((a, b) => b[0] - a[0])
   }, [wealth, month])
-
-  const [yearBusy, setYearBusy] = useState<number | "all" | null>(null)
-  const setYearIncludes = async (year: number, includes: PnIncludes) => {
-    setYearBusy(year)
-    try {
-      await api(`/wealth/years/${year}`, "PATCH", { includes })
-      load()
-    } catch (e) {
-      notify(`No se ha podido recalcular ${year}.\n${e instanceof Error ? e.message : ""}`, "error")
-    } finally {
-      setYearBusy(null)
-    }
-  }
-  const rebuildYears = async () => {
-    setYearBusy("all")
-    try {
-      await api("/wealth/years/rebuild", "POST")
-      notify("Años recalculados con el valor de las inversiones a 31/12.", "success")
-      load()
-    } catch (e) {
-      notify(`No se ha podido recalcular.\n${e instanceof Error ? e.message : ""}`, "error")
-    } finally {
-      setYearBusy(null)
-    }
-  }
 
   if (role !== "admin") {
     return (
@@ -226,43 +199,16 @@ export function HomePage() {
           })}
         </section>
         <section data-anim className="glass rounded-[20px] px-5 py-4">
-          <header className="mb-2 flex items-center gap-2">
-            <h2 className="text-[15px] font-bold">Patrimonio por año</h2>
-            <button type="button" onClick={rebuildYears} disabled={yearBusy !== null} className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline disabled:opacity-50" title="Vuelve a calcular el valor de tus inversiones a 31/12 de cada año">
-              <RefreshCw className={cn("size-3.5", yearBusy === "all" && "animate-spin")} /> Recalcular
-            </button>
-          </header>
+          <h2 className="mb-2 text-[15px] font-bold">Patrimonio por año</h2>
           {years.length === 0 && <p className="py-3 text-sm text-muted-foreground">Sin datos todavía.</p>}
-          {years.map(([y, v, snap], i) => {
+          {years.map(([y, v], i) => {
             const prev = years[i + 1]?.[1]
             const diff = prev !== undefined ? v - prev : null
-            const pn = snap?.source === "importada" ? snap.breakdown?.pnOriginal : undefined
-            const includes = snap?.breakdown?.includes ?? "NADA"
             return (
-              <div key={y} className="grid gap-1 border-b border-border py-2 text-[13.5px] last:border-0">
-                <div className="flex items-center gap-3">
-                  <span className="w-12 font-semibold tabular-nums">{y}</span>
-                  <b className={cn("tabular-nums", yearBusy === y && "opacity-50")}>{eur2(v)}</b>
-                  {diff !== null && <span className={cn("ml-auto text-xs tabular-nums", diff >= 0 ? "text-emerald-400" : "text-red-400")}>{diff >= 0 ? "+" : ""}{eur2(diff)}</span>}
-                </div>
-                {pn !== undefined && snap && (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-15 text-[11.5px] text-muted-foreground">
-                    <span className="tabular-nums">
-                      Hoja PN {eur2(pn)}
-                      {includes !== "VALOR" && (snap.portfolio ?? 0) > 0 && <> · inversiones a 31/12 {eur2(snap.portfolio ?? 0)}{includes === "COSTE" && <> (invertido {eur2(snap.invested ?? 0)})</>}</>}
-                    </span>
-                    <select
-                      aria-label={`Qué incluía la hoja PN en ${y}`}
-                      value={includes}
-                      disabled={yearBusy !== null}
-                      onChange={(e) => void setYearIncludes(y, e.target.value as PnIncludes)}
-                      className="ml-auto h-7 rounded-lg border border-input bg-background px-2 text-[11.5px] text-foreground"
-                    >
-                      {(Object.keys(PN_INCLUDES_LABELS) as PnIncludes[]).map((k) => <option key={k} value={k}>{PN_INCLUDES_LABELS[k]}</option>)}
-                    </select>
-                    {snap.breakdown?.missingPrices?.length ? <span className="w-full text-amber-300/90">Sin cierre de {snap.breakdown.missingPrices.join(", ")}: se usa el precio de tu última operación.</span> : null}
-                  </div>
-                )}
+              <div key={y} className="flex items-center gap-3 border-b border-border py-2 text-[13.5px] last:border-0">
+                <span className="w-12 font-semibold tabular-nums">{y}</span>
+                <b className="tabular-nums">{eur2(v)}</b>
+                {diff !== null && <span className={cn("ml-auto text-xs tabular-nums", diff >= 0 ? "text-emerald-400" : "text-red-400")}>{diff >= 0 ? "+" : ""}{eur2(diff)}</span>}
               </div>
             )
           })}

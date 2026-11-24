@@ -7,6 +7,6 @@ import { InflationService } from './inflation.service';
 @Module({
   controllers: [InvestmentsController],
   providers: [InvestmentsService, PricesService, InflationService],
-  exports: [InvestmentsService, PricesService],
+  exports: [InvestmentsService],
 })
 export class InvestmentsModule {}

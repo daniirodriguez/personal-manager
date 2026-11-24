@@ -127,8 +127,6 @@ export function FinancePage() {
       notify(`Importado: ${r.accounts} cuentas, ${r.categories} categorías, ${r.entries} importes y ${r.years} años de patrimonio.`, "success")
       setImporting(null)
       load()
-      // Los años de la hoja PN se recalculan con el valor de las inversiones a 31/12.
-      void api("/wealth/years/rebuild", "POST").catch(() => undefined)
     } catch (e) {
       notify(`No se ha importado nada.\n${e instanceof Error ? e.message : ""}`, "error")
     }

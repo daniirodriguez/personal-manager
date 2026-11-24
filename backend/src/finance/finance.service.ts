@@ -247,28 +247,10 @@ export class FinanceService {
         }
         for (const y of dto.years) {
           const date = new Date(Date.UTC(y.year, 11, 31));
-          // Se guarda la cifra de PN y se conserva qué incluía (lo eliges en Inicio).
-          // El valor de las inversiones a 31/12 se suma al recalcular los años.
-          const prev = await tx.wealthSnapshot.findUnique({ where: { date } });
-          const prevBreakdown =
-            prev?.breakdown && typeof prev.breakdown === 'object'
-              ? (prev.breakdown as Record<string, unknown>)
-              : {};
-          const breakdown = {
-            ...(typeof prevBreakdown.includes === 'string' && {
-              includes: prevBreakdown.includes,
-            }),
-            pnOriginal: y.netWorth,
-          };
           await tx.wealthSnapshot.upsert({
             where: { date },
-            create: {
-              date,
-              netWorth: y.netWorth,
-              source: 'importada',
-              breakdown,
-            },
-            update: { netWorth: y.netWorth, source: 'importada', breakdown },
+            create: { date, netWorth: y.netWorth, source: 'importada' },
+            update: { netWorth: y.netWorth, source: 'importada' },
           });
         }
         return {

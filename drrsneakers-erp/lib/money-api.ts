@@ -35,18 +35,7 @@ export interface Asset {
 export interface SearchResult { symbol: string; name: string; exchange: string; type: string }
 
 export interface WealthBreakdown { banco: number; efectivo: number; otros: number; inversiones: number; stock: number; entradas: number; cobros: number; teDeben: number; debes: number }
-export type PnIncludes = "NADA" | "COSTE" | "VALOR"
-export interface Snapshot {
-  id: string
-  date: string
-  netWorth: number
-  portfolio: number | null
-  invested: number | null
-  source: string
-  /** En los años importados de la hoja PN: la cifra original y qué incluía. */
-  breakdown: { pnOriginal?: number; includes?: PnIncludes; missingPrices?: string[] } | null
-}
-export const PN_INCLUDES_LABELS: Record<PnIncludes, string> = { NADA: "PN sin inversiones", COSTE: "PN con lo invertido", VALOR: "PN con su valor" }
+export interface Snapshot { id: string; date: string; netWorth: number; portfolio: number | null; invested: number | null; source: string }
 export interface WealthOverview { netWorth: number; breakdown: WealthBreakdown; portfolio: { value: number; invested: number }; snapshots: Snapshot[] }
 
 export const BLOCK_LABELS: Record<Block, string> = { INGRESOS: "Ingresos", VITALES: "Gastos vitales y negocio", EXTRAORDINARIOS: "Gastos extraordinarios" }
