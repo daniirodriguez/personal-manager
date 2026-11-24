@@ -281,7 +281,7 @@ export function InvestmentsPage() {
         </div>
       </section>
 
-      {dialog && <InvestmentDialog dialog={dialog} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} onEditTx={(asset, item) => setDialog({ kind: "tx", asset, item })} />}
+      {dialog && <InvestmentDialog dialog={dialog} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); void api("/wealth/years/rebuild", "POST").catch(() => undefined) }} onEditTx={(asset, item) => setDialog({ kind: "tx", asset, item })} />}
     </div>
   )
 }

@@ -97,6 +97,7 @@ describe('API (e2e, sin servicios externos)', () => {
   };
   const wealth = {
     takeSnapshot: jest.fn().mockResolvedValue({ netWorth: 12000 }),
+    rebuildYears: jest.fn().mockResolvedValue([]),
   };
 
   beforeAll(async () => {
@@ -162,6 +163,7 @@ describe('API (e2e, sin servicios externos)', () => {
           returns: 1,
           prices: { updated: 3, total: 3 },
           snapshot: { netWorth: 12000 },
+          years: 0,
         });
     });
 
@@ -357,6 +359,20 @@ describe('API (e2e, sin servicios externos)', () => {
           .expect(403);
       },
     );
+
+    it('qué incluía la hoja PN solo admite NADA, COSTE o VALOR', async () => {
+      await request(app.getHttpServer())
+        .patch('/wealth/years/2025')
+        .set(as('token-admin'))
+        .send({ includes: 'TODO' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .patch('/wealth/years/2025')
+        .set(as('token-admin'))
+        .send({ includes: 'COSTE' })
+        .expect(200);
+      expect(wealth.rebuildYears).toHaveBeenCalledWith(2025, 'COSTE');
+    });
 
     it('el mes debe tener formato AAAA-MM', async () => {
       await request(app.getHttpServer())

@@ -73,7 +73,14 @@ export class JobsController {
     const snapshot = await this.wealth.takeSnapshot().catch((e: unknown) => ({
       error: e instanceof Error ? e.message : 'error',
     }));
-    const result = { reservations, returns, prices, snapshot };
+    // Años anteriores (hoja PN) con el valor de las inversiones a 31/12.
+    const years = await this.wealth
+      .rebuildYears()
+      .then((r) => r.length)
+      .catch((e: unknown) => ({
+        error: e instanceof Error ? e.message : 'error',
+      }));
+    const result = { reservations, returns, prices, snapshot, years };
     this.logger.log(`Revisión diaria: ${JSON.stringify(result)}`);
     return result;
   }

@@ -1,10 +1,35 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { InvestmentsService } from '../investments/investments.service';
+import {
+  InvestmentsService,
+  position,
+} from '../investments/investments.service';
+import { PricesService } from '../investments/prices.service';
 import { madridCalendarDate } from '../products/reservation-reminders.service';
 
 const TICKETS = /entrada|ticket/i;
+
+/** Qué incluía la cifra de la hoja PN respecto a las inversiones. */
+export const PN_INCLUDES = ['NADA', 'COSTE', 'VALOR'] as const;
+export type PnIncludes = (typeof PN_INCLUDES)[number];
+interface YearBreakdown {
+  pnOriginal: number;
+  includes: PnIncludes;
+  missingPrices?: string[];
+}
+
+/** Patrimonio del año a partir de la cifra de PN y las inversiones a 31/12. */
+export function adjustYear(
+  pn: number,
+  includes: PnIncludes,
+  value: number,
+  invested: number,
+) {
+  if (includes === 'NADA') return pn + value;
+  if (includes === 'COSTE') return pn - invested + value;
+  return pn;
+}
 
 /**
  * Patrimonio neto = cuentas + efectivo + otros bienes + inversiones (a precio
@@ -15,6 +40,7 @@ export class WealthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly investments: InvestmentsService,
+    private readonly prices: PricesService,
   ) {}
 
   async current() {
@@ -119,5 +145,87 @@ export class WealthService {
       update: data,
     });
     return { netWorth: Math.round(c.netWorth) };
+  }
+
+  /**
+   * Recalcula los años importados de la hoja PN: suma el valor que tenían las
+   * inversiones el último día del año (con las operaciones hasta esa fecha y el
+   * cierre de ese día). La cifra original de PN se conserva en el desglose.
+   */
+  async rebuildYears(onlyYear?: number, includes?: PnIncludes) {
+    const today = madridCalendarDate(new Date());
+    const [snaps, assets] = await Promise.all([
+      this.prisma.wealthSnapshot.findMany({
+        where: { source: 'importada', date: { lt: today } },
+        orderBy: { date: 'asc' },
+      }),
+      this.prisma.investmentAsset.findMany({ include: { txs: true } }),
+    ]);
+    const result: { year: number; netWorth: number; portfolio: number }[] = [];
+    for (const snap of snaps) {
+      const year = snap.date.getUTCFullYear();
+      if (onlyYear && year !== onlyYear) continue;
+      const prev = (snap.breakdown ?? {}) as Partial<YearBreakdown>;
+      const pn =
+        typeof prev.pnOriginal === 'number' ? prev.pnOriginal : snap.netWorth;
+      const mode: PnIncludes =
+        includes ??
+        (prev.includes && PN_INCLUDES.includes(prev.includes)
+          ? prev.includes
+          : 'NADA');
+      const date = snap.date.toISOString().slice(0, 10);
+      let value = 0;
+      let invested = 0;
+      const missing: string[] = [];
+      for (const a of assets) {
+        const txs = a.txs.filter(
+          (t) => t.date.toISOString().slice(0, 10) <= date,
+        );
+        const pos = position(txs);
+        if (pos.units <= 0) continue;
+        let price: number | null = null;
+        if (a.priceSource !== 'MANUAL' && a.quoteSymbol) {
+          try {
+            price = await this.prices.closeOn(
+              a.priceSource,
+              a.quoteSymbol,
+              date,
+            );
+          } catch {
+            price = null;
+          }
+        }
+        if (price == null) {
+          // Sin cierre de ese día: precio de la última operación hasta esa fecha.
+          missing.push(a.name);
+          price =
+            [...txs].sort((x, y) => y.date.getTime() - x.date.getTime())[0]
+              ?.price ?? 0;
+        }
+        value += pos.units * price;
+        invested += pos.cost;
+      }
+      const breakdown: YearBreakdown = {
+        pnOriginal: pn,
+        includes: mode,
+        ...(missing.length && { missingPrices: missing }),
+      };
+      const netWorth = adjustYear(pn, mode, value, invested);
+      await this.prisma.wealthSnapshot.update({
+        where: { id: snap.id },
+        data: {
+          netWorth,
+          portfolio: value,
+          invested,
+          breakdown: breakdown as unknown as Prisma.InputJsonValue,
+        },
+      });
+      result.push({
+        year,
+        netWorth: Math.round(netWorth * 100) / 100,
+        portfolio: Math.round(value * 100) / 100,
+      });
+    }
+    return result;
   }
 }
