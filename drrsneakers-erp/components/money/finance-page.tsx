@@ -92,6 +92,8 @@ export function FinancePage() {
   const expense = blockSum("VITALES") + blockSum("EXTRAORDINARIOS")
   const accounts = (data?.accounts ?? []).filter((a) => !a.archived)
   const totalAccounts = accounts.filter((a) => a.kind !== "OTRO").reduce((s, a) => s + a.balance, 0)
+  // Solo cuentas bancarias, huchas y crédito: sin efectivo ni otros bienes.
+  const totalBanks = accounts.filter((a) => a.kind !== "OTRO" && a.kind !== "EFECTIVO").reduce((s, a) => s + a.balance, 0)
   const [y, m] = month.split("-").map(Number)
   const monthLabel = `${MONTH_NAMES[m - 1]} ${y}`
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "—"
@@ -215,7 +217,7 @@ export function FinancePage() {
           <section data-anim className="glass rounded-[20px] px-5 py-4">
             <header className="mb-2 flex items-center gap-2">
               <Landmark className="size-4 text-primary" />
-              <h2 className="text-[15px] font-bold">Cuentas</h2>
+              <h2 className="text-[15px] font-bold" title="Suma de todas las cuentas sin el efectivo">Cuentas · <span className={cn("tabular-nums", totalBanks < 0 && "text-red-400")}>{eur2(totalBanks)}</span></h2>
               <Button size="sm" variant="outline" className="ml-auto h-8 rounded-full" onClick={() => setDialog({ kind: "account" })}><Plus className="size-3.5" /> Añadir</Button>
             </header>
             {accounts.length === 0 && <p className="py-3 text-sm text-muted-foreground">Sin cuentas todavía.</p>}
