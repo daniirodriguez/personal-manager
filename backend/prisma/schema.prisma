@@ -412,3 +412,11 @@ model WealthSnapshot {
   source    String   @default("diaria") // «diaria» o «importada»
   createdAt DateTime @default(now())
 }
+
+/// Ajustes de finanzas personales (clave → valor), por ejemplo el punto de
+/// partida del seguimiento de «Dinero en cuentas».
+model FinanceSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

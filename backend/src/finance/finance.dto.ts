@@ -102,3 +102,9 @@ export class FinanceImportDto {
   @Type(() => ImportYearDto)
   years: ImportYearDto[];
 }
+
+/** Punto de partida del seguimiento: saldo de los bancos al empezar ese día. */
+export class TrackingDto {
+  @IsDateString() startDate: string;
+  @IsNumber() startAmount: number;
+}

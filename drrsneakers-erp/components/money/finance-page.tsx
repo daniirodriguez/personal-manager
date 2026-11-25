@@ -30,6 +30,7 @@ import {
   type Entry,
   type FinAccount,
   type FinanceOverview,
+  type Tracking,
 } from "@/lib/money-api"
 
 type Dialog =
@@ -54,6 +55,7 @@ export function FinancePage() {
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [importing, setImporting] = useState<MoneyImport | null>(null)
+  const [trackingOpen, setTrackingOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const animated = useRef(false)
 
@@ -94,6 +96,16 @@ export function FinancePage() {
   // Solo cuentas bancarias, huchas y crédito: sin efectivo ni otros bienes.
   const bankAccounts = accounts.filter((a) => a.kind !== "OTRO" && a.kind !== "EFECTIVO")
   const totalBanks = bankAccounts.reduce((s, a) => s + a.balance, 0)
+  // Dinero en cuentas previsto (desde el punto de partida) frente a lo que hay de verdad en los bancos.
+  const tracking = data?.tracking ?? null
+  const gap = tracking ? Math.round((totalBanks - tracking.expected) * 100) / 100 : 0
+  const trackingNote = !tracking
+    ? "Toca para fijar el punto de partida"
+    : gap === 0
+      ? `Desde el ${dateEs(tracking.startDate)} · cuadra con tus bancos ✓`
+      : gap < 0
+        ? `Desde el ${dateEs(tracking.startDate)} · faltan ${eur2(-gap)} de gastos por anotar`
+        : `Desde el ${dateEs(tracking.startDate)} · faltan ${eur2(gap)} de ingresos por anotar`
   const [y, m] = month.split("-").map(Number)
   const monthLabel = `${MONTH_NAMES[m - 1]} ${y}`
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "—"
@@ -164,14 +176,22 @@ export function FinancePage() {
           { l: "Ahorro del mes", v: income - expense, s: "Ingresos − gastos", hero: true },
           { l: "Ingresos", v: income, s: `de ${eur2(blockBudget("INGRESOS"))} previstos` },
           { l: "Gastos", v: expense, s: `de ${eur2(blockBudget("VITALES") + blockBudget("EXTRAORDINARIOS"))} de presupuesto` },
-          { l: "Dinero en cuentas", v: totalBanks, s: `${bankAccounts.length} cuentas bancarias, sin efectivo` },
-        ].map((k) => (
-          <div key={k.l} data-anim className={cn("glass grid gap-1 rounded-[20px] px-5 py-4", k.hero && "border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] text-primary-foreground")}>
-            <span className={cn("text-[11px] font-semibold uppercase tracking-wider", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.l}</span>
-            <span className={cn("font-display text-2xl font-extrabold tabular-nums", !k.hero && k.l === "Ahorro del mes" && k.v < 0 && "text-red-400")}>{eur2(k.v)}</span>
-            <span className={cn("text-xs", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.s}</span>
-          </div>
-        ))}
+          { l: "Dinero en cuentas", v: tracking ? tracking.expected : totalBanks, s: trackingNote, onClick: () => setTrackingOpen(true), warn: tracking !== null && gap !== 0 },
+        ].map((k) => {
+          const inner = (
+            <>
+              <span className={cn("text-[11px] font-semibold uppercase tracking-wider", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.l}</span>
+              <span className={cn("font-display text-2xl font-extrabold tabular-nums", !k.hero && k.l === "Ahorro del mes" && k.v < 0 && "text-red-400")}>{eur2(k.v)}</span>
+              <span className={cn("text-xs", k.hero ? "text-primary-foreground/75" : "warn" in k && k.warn ? "text-amber-300" : "text-muted-foreground")}>{k.s}</span>
+            </>
+          )
+          const cls = cn("glass grid gap-1 rounded-[20px] px-5 py-4 text-left", k.hero && "border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] text-primary-foreground")
+          return "onClick" in k && k.onClick ? (
+            <button key={k.l} type="button" data-anim onClick={k.onClick} title="Punto de partida del seguimiento" className={cn(cls, "transition-colors hover:border-primary/40")}>{inner}</button>
+          ) : (
+            <div key={k.l} data-anim className={cls}>{inner}</div>
+          )
+        })}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -295,6 +315,8 @@ export function FinancePage() {
       </button>
 
       {dialog && data && <FinanceDialog dialog={dialog} data={data} month={month} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} />}
+
+      {trackingOpen && <TrackingDialog tracking={tracking} banks={totalBanks} onClose={() => setTrackingOpen(false)} onSaved={() => { setTrackingOpen(false); load() }} />}
 
       {importing && (
         <FormModal title={`Importar ${importing.year}`} onClose={() => setImporting(null)} onSubmit={confirmImport} submitLabel="Importar">
@@ -521,6 +543,68 @@ function FinanceDialog({ dialog, data, month, onClose, onSaved }: { dialog: Dial
             <Input id="p-note" value={f.note} onChange={set("note")} placeholder="Opcional" />
           </div>
         </>
+      )}
+    </FormModal>
+  )
+}
+
+/** Punto de partida de «Dinero en cuentas»: desde ese día se suman ingresos y se restan gastos (sin efectivo). */
+function TrackingDialog({ tracking, banks, onClose, onSaved }: { tracking: Tracking | null; banks: number; onClose: () => void; onSaved: () => void }) {
+  const firstOfNextMonth = (() => {
+    const [y, m] = todayIso().split("-").map(Number)
+    return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`
+  })()
+  const [date, setDate] = useState(tracking?.startDate ?? (todayIso().slice(8) === "01" ? todayIso() : firstOfNextMonth))
+  const [amount, setAmount] = useState(String(tracking?.startAmount ?? Math.round(banks * 100) / 100))
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    const startAmount = Number(amount.replace(",", "."))
+    if (!Number.isFinite(startAmount)) return notify("Indica el saldo de partida.", "error")
+    setBusy(true)
+    try {
+      await api("/finance/tracking", "PUT", { startDate: date, startAmount })
+      notify("Punto de partida guardado.", "success")
+      onSaved()
+    } catch (e) {
+      notify(`No se ha guardado.\n${e instanceof Error ? e.message : ""}`, "error")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = tracking
+    ? async () => {
+        if (!(await confirmAction({ title: "Quitar seguimiento", message: "«Dinero en cuentas» volverá a mostrar solo la suma de tus bancos.", confirmLabel: "Quitar", destructive: true }))) return
+        setBusy(true)
+        try {
+          await api("/finance/tracking", "DELETE")
+          onSaved()
+        } catch (e) {
+          notify(`No se ha podido quitar.\n${e instanceof Error ? e.message : ""}`, "error")
+        } finally {
+          setBusy(false)
+        }
+      }
+    : undefined
+  return (
+    <FormModal title="Punto de partida" onClose={onClose} onSubmit={save} busy={busy} onDelete={remove}>
+      <p className="text-sm text-muted-foreground">
+        Pon lo que tenías en los bancos al <b>empezar</b> ese día (sin efectivo). Desde entonces, «Dinero en cuentas» suma tus ingresos y resta tus gastos anotados. Si coincide con «Cuentas», lo tienes todo apuntado.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="t-date" className={fieldLabel}>Desde el día</label>
+          <Input id="t-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="t-amount" className={fieldLabel}>Saldo en bancos (€)</label>
+          <Input id="t-amount" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">Ahora mismo tus bancos suman {eur2(banks)}. Lo que pagues en efectivo, anótalo con la cuenta «Efectivo» para que no cuente aquí.</p>
+      {tracking && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          Desde el {dateEs(tracking.startDate)}: {eur2(tracking.startAmount)} + {eur2(tracking.income)} de ingresos − {eur2(tracking.expense)} de gastos = <b className="text-foreground">{eur2(tracking.expected)}</b>
+        </p>
       )}
     </FormModal>
   )

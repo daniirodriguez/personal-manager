@@ -358,6 +358,19 @@ describe('API (e2e, sin servicios externos)', () => {
       },
     );
 
+    it('el punto de partida necesita fecha e importe válidos', async () => {
+      await request(app.getHttpServer())
+        .put('/finance/tracking')
+        .set(as('token-admin'))
+        .send({ startDate: 'diciembre', startAmount: 'mucho' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .put('/finance/tracking')
+        .set(as('token-guest'))
+        .send({ startDate: '2026-12-01', startAmount: 1000 })
+        .expect(403);
+    });
+
     it('el mes debe tener formato AAAA-MM', async () => {
       await request(app.getHttpServer())
         .get('/finance?month=noviembre')

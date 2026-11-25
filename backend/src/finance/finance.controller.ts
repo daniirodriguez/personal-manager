@@ -1,5 +1,6 @@
 import {
   Body,
+  Put,
   Controller,
   Delete,
   Get,
@@ -18,6 +19,7 @@ import {
   FinAccountDto,
   FinanceImportDto,
   MonthQueryDto,
+  TrackingDto,
 } from './finance.dto';
 import { FinanceService } from './finance.service';
 
@@ -34,6 +36,12 @@ export class FinanceController {
 
   @Get() overview(@Query() q: MonthQueryDto) {
     return this.finance.overview(q.month);
+  }
+  @Put('tracking') setTracking(@Body() dto: TrackingDto) {
+    return this.finance.setTracking(dto);
+  }
+  @Delete('tracking') clearTracking() {
+    return this.finance.clearTracking();
   }
   @Post('import') import(@Body() dto: FinanceImportDto) {
     return this.finance.import(dto);

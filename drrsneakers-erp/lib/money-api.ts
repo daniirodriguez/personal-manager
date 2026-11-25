@@ -13,7 +13,9 @@ export interface Category { id: string; name: string; block: Block; monthlyBudge
 export interface Entry { id: string; categoryId: string; amount: number; date: string; accountId: string | null; note: string | null }
 export interface DebtPayment { id: string; amount: number; date: string; note: string | null }
 export interface Debt { id: string; person: string; direction: DebtDirection; total: number; note: string | null; since: string; payments: DebtPayment[] }
-export interface FinanceOverview { month: string; accounts: FinAccount[]; categories: Category[]; entries: Entry[]; debts: Debt[]; months: { income: number; expense: number }[] }
+/** Seguimiento de «Dinero en cuentas»: saldo de partida + ingresos − gastos anotados desde ese día (sin efectivo). */
+export interface Tracking { startDate: string; startAmount: number; income: number; expense: number; expected: number }
+export interface FinanceOverview { month: string; accounts: FinAccount[]; categories: Category[]; entries: Entry[]; debts: Debt[]; months: { income: number; expense: number }[]; tracking: Tracking | null }
 
 export interface InvestmentTx { id: string; assetId: string; type: "COMPRA" | "VENTA"; date: string; units: number; price: number; fee: number; note: string | null }
 export interface Asset {

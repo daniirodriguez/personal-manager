@@ -7,7 +7,14 @@ import {
   EntryDto,
   FinAccountDto,
   FinanceImportDto,
+  TrackingDto,
 } from './finance.dto';
+
+const TRACKING_KEY = 'tracking';
+interface TrackingStart {
+  startDate: string; // AAAA-MM-DD
+  startAmount: number;
+}
 
 type Partial<T> = { [K in keyof T]?: T[K] };
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00.000Z`);
@@ -67,7 +74,62 @@ export class FinanceService {
       if (e.category.block === 'INGRESOS') months[m].income += e.amount;
       else months[m].expense += e.amount;
     }
-    return { month, accounts, categories, entries, debts, months };
+    const tracking = await this.tracking();
+    return { month, accounts, categories, entries, debts, months, tracking };
+  }
+
+  // ---------- seguimiento de «Dinero en cuentas» ----------
+  /**
+   * Saldo previsto de los bancos: el de partida + ingresos − gastos anotados
+   * desde ese día. Las anotaciones pagadas con una cuenta de efectivo no cuentan.
+   */
+  async tracking() {
+    const row = await this.prisma.financeSetting.findUnique({
+      where: { key: TRACKING_KEY },
+    });
+    if (!row) return null;
+    const start = row.value as unknown as TrackingStart;
+    const entries = await this.prisma.finEntry.findMany({
+      where: { date: { gte: day(start.startDate) } },
+      select: {
+        amount: true,
+        category: { select: { block: true } },
+        account: { select: { kind: true } },
+      },
+    });
+    let income = 0;
+    let expense = 0;
+    for (const e of entries) {
+      if (e.account?.kind === 'EFECTIVO') continue;
+      if (e.category.block === 'INGRESOS') income += e.amount;
+      else expense += e.amount;
+    }
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return {
+      startDate: start.startDate,
+      startAmount: start.startAmount,
+      income: round(income),
+      expense: round(expense),
+      expected: round(start.startAmount + income - expense),
+    };
+  }
+  async setTracking(dto: TrackingDto) {
+    const value = {
+      startDate: dto.startDate.slice(0, 10),
+      startAmount: dto.startAmount,
+    };
+    await this.prisma.financeSetting.upsert({
+      where: { key: TRACKING_KEY },
+      create: { key: TRACKING_KEY, value },
+      update: { value },
+    });
+    return this.tracking();
+  }
+  async clearTracking() {
+    await this.prisma.financeSetting.deleteMany({
+      where: { key: TRACKING_KEY },
+    });
+    return { deleted: true };
   }
 
   // ---------- cuentas ----------
