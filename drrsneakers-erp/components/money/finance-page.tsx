@@ -91,9 +91,9 @@ export function FinancePage() {
   const income = blockSum("INGRESOS")
   const expense = blockSum("VITALES") + blockSum("EXTRAORDINARIOS")
   const accounts = (data?.accounts ?? []).filter((a) => !a.archived)
-  const totalAccounts = accounts.filter((a) => a.kind !== "OTRO").reduce((s, a) => s + a.balance, 0)
   // Solo cuentas bancarias, huchas y crédito: sin efectivo ni otros bienes.
-  const totalBanks = accounts.filter((a) => a.kind !== "OTRO" && a.kind !== "EFECTIVO").reduce((s, a) => s + a.balance, 0)
+  const bankAccounts = accounts.filter((a) => a.kind !== "OTRO" && a.kind !== "EFECTIVO")
+  const totalBanks = bankAccounts.reduce((s, a) => s + a.balance, 0)
   const [y, m] = month.split("-").map(Number)
   const monthLabel = `${MONTH_NAMES[m - 1]} ${y}`
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "—"
@@ -164,7 +164,7 @@ export function FinancePage() {
           { l: "Ahorro del mes", v: income - expense, s: "Ingresos − gastos", hero: true },
           { l: "Ingresos", v: income, s: `de ${eur2(blockBudget("INGRESOS"))} previstos` },
           { l: "Gastos", v: expense, s: `de ${eur2(blockBudget("VITALES") + blockBudget("EXTRAORDINARIOS"))} de presupuesto` },
-          { l: "Dinero en cuentas", v: totalAccounts, s: `${accounts.length} cuentas` },
+          { l: "Dinero en cuentas", v: totalBanks, s: `${bankAccounts.length} cuentas bancarias, sin efectivo` },
         ].map((k) => (
           <div key={k.l} data-anim className={cn("glass grid gap-1 rounded-[20px] px-5 py-4", k.hero && "border-transparent bg-linear-to-br from-[oklch(0.76_0.11_190)] to-[oklch(0.62_0.1_195)] text-primary-foreground")}>
             <span className={cn("text-[11px] font-semibold uppercase tracking-wider", k.hero ? "text-primary-foreground/75" : "text-muted-foreground")}>{k.l}</span>
