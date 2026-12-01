@@ -128,7 +128,8 @@ export class InvoicesService {
         for (const id of ids) products.push(await this.lockProduct(tx, id));
         products.sort(
           (a, b) =>
-            (a.sellDate?.getTime() ?? 0) - (b.sellDate?.getTime() ?? 0) ||
+            ((a.accrualDate ?? a.sellDate)?.getTime() ?? 0) -
+              ((b.accrualDate ?? b.sellDate)?.getTime() ?? 0) ||
             a.id.localeCompare(b.id),
         );
         const invoices: SaleInvoice[] = [];
@@ -272,7 +273,9 @@ export class InvoicesService {
         fullNumber: formatInvoiceNumber(series, counter.lastNumber),
         type,
         issueDate: today,
-        operationDate: madridCalendarDate(product.sellDate),
+        operationDate: madridCalendarDate(
+          product.accrualDate ?? product.sellDate,
+        ),
         productId: product.id,
         description: product.name,
         sku: product.sku || null,

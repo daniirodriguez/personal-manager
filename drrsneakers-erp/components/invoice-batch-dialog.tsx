@@ -36,10 +36,10 @@ export function pendingInvoiceSales(products: any[], year: number, quarter: numb
     .filter((p) => {
       if (!SALE_STATUSES.includes(p.status) || !(Number(p.sellPrice) > 0) || !p.sellDate) return false
       if (p.saleInvoices?.length) return false
-      const date = new Date(p.sellDate)
+      const date = new Date(p.accrualDate ?? p.sellDate)
       return date >= BUSINESS_START_DATE && date >= start && date < end
     })
-    .sort((a, b) => +new Date(a.sellDate) - +new Date(b.sellDate))
+    .sort((a, b) => +new Date(a.accrualDate ?? a.sellDate) - +new Date(b.accrualDate ?? b.sellDate))
 }
 
 export function InvoiceBatchDialog({
@@ -173,7 +173,7 @@ export function InvoiceBatchDialog({
                             onChange={(e) => update(r.product.id, { selected: e.target.checked })}
                           />
                         </td>
-                        <td className="py-2 pr-2 whitespace-nowrap">{dateEs(r.product.sellDate)}</td>
+                        <td className="py-2 pr-2 whitespace-nowrap">{dateEs(r.product.accrualDate ?? r.product.sellDate)}</td>
                         <td className="py-2 pr-2">
                           {r.product.name}
                           {r.blocked && <p className="text-xs text-amber-500">{r.blocked}</p>}
