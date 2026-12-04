@@ -102,7 +102,12 @@ const REGIME_TEXT: Record<string, string> = {
   REBU: "Régimen especial de los bienes usados",
   INTRACOMUNITARIA: "Entrega intracomunitaria exenta (art. 25 de la Ley 37/1992 del IVA)",
   EXPORTACION: "Exportación exenta (art. 21 de la Ley 37/1992 del IVA)",
+  NO_SUJETA: "Operación no sujeta al IVA español (arts. 69 y 70 de la Ley 37/1992 del IVA)",
 }
+
+// Talla y referencia sin contenido real («OS», «-»…) no se imprimen.
+const EMPTY_DETAIL = /^(-+|os|o\/s|one size|talla única|n\/a)$/i
+const detail = (v: string | null | undefined) => (v && !EMPTY_DETAIL.test(v.trim()) ? v.trim() : "")
 
 const money = (n: number) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n)
@@ -212,7 +217,9 @@ export async function buildInvoicePdf(
     y -= 8
     page.drawLine({ start: { x: left, y }, end: { x: right, y }, color: line })
     y -= 18
-    const details = [inv.size && `Talla ${inv.size}`, inv.sku && `Ref. ${inv.sku}`].filter(Boolean).join(" · ")
+    const size = detail(inv.size)
+    const sku = detail(inv.sku)
+    const details = [size && `Talla ${size}`, sku && `Ref. ${sku}`].filter(Boolean).join(" · ")
     const descLines = wrap(inv.description, 320)
     descLines.forEach((l, i) => {
       text(l, left, 10)
@@ -236,7 +243,7 @@ export async function buildInvoicePdf(
       textRight(value, right, size, f)
       y -= 16
     }
-    if (inv.fiscalRegime === "REBU") {
+    if (inv.fiscalRegime === "REBU" || inv.fiscalRegime === "NO_SUJETA") {
       totalRow("Total", money(inv.total), bold, 12)
     } else if (inv.type === "SIMPLIFICADA" && inv.vatRate) {
       totalRow(`Tipo de IVA aplicado: ${inv.vatRate} % (IVA incluido)`, "")

@@ -16,6 +16,7 @@ const SALE_REGIME_LABELS: Record<string, string> = {
   GENERAL_10: "General 10 %",
   INTRACOMUNITARIA: "Intracomunitaria",
   EXPORTACION: "Exportación",
+  NO_SUJETA: "No sujeta",
 }
 
 const PURCHASE_REGIME_LABELS: Record<string, string> = {

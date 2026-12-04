@@ -90,6 +90,11 @@ export function calculateSaleTax(
       warning =
         "Se muestra 0 € como estimación provisional. El tratamiento depende del tipo de operación, del cliente y de las obligaciones aplicables."
       break
+    case "NO_SUJETA":
+      vat = 0
+      description = "Sin IVA español"
+      warning = "Operación no sujeta: se realiza fuera del territorio del IVA español (por ejemplo, un evento en el extranjero)."
+      break
     case "EXPORTACION":
       vat = 0
       description = "IVA de venta estimado"

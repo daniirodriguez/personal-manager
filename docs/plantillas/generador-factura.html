@@ -73,6 +73,7 @@
           <option value="GENERAL_21">Régimen general — 21 %</option>
           <option value="GENERAL_10">Régimen general — 10 %</option>
           <option value="EXPORTACION">Exportación</option>
+          <option value="NO_SUJETA">No sujeta (eventos fuera de España)</option>
           <option value="INTRACOMUNITARIA">Intracomunitaria (solo completa)</option>
         </select>
       </div>
@@ -156,12 +157,16 @@ const todayLocal = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
-const RATES = { GENERAL_21: 21, GENERAL_10: 10, EXPORTACION: 0, INTRACOMUNITARIA: 0 };
+const RATES = { GENERAL_21: 21, GENERAL_10: 10, EXPORTACION: 0, INTRACOMUNITARIA: 0, NO_SUJETA: 0 };
 const MENTIONS = {
   REBU: "Régimen especial de los bienes usados",
   INTRACOMUNITARIA: "Entrega intracomunitaria exenta (art. 25 de la Ley 37/1992 del IVA)",
   EXPORTACION: "Exportación exenta (art. 21 de la Ley 37/1992 del IVA)",
+  NO_SUJETA: "Operación no sujeta al IVA español (arts. 69 y 70 de la Ley 37/1992 del IVA)",
 };
+// Talla y referencia sin contenido real («OS», «-»…) no se imprimen.
+const EMPTY_DETAIL = /^(-+|os|o\/s|one size|talla única|n\/a)$/i;
+const detail = (v) => (v && !EMPTY_DETAIL.test(v.trim()) ? v.trim() : "");
 
 function addLine(values = {}) {
   const tr = document.createElement("tr");
@@ -284,7 +289,8 @@ async function buildPdf(inv) {
       if (i === 0) { textRight(String(l.quantity), 420); textRight(money(l.total), right); }
       y -= 14;
     });
-    const details = [l.size && "Talla " + l.size, l.sku && "Ref. " + l.sku].filter(Boolean).join(" · ");
+    const size = detail(l.size), sku = detail(l.sku);
+    const details = [size && "Talla " + size, sku && "Ref. " + sku].filter(Boolean).join(" · ");
     if (details) { text(details, left, 9, font, grey); y -= 14; }
     y -= 4;
   }
@@ -293,7 +299,7 @@ async function buildPdf(inv) {
   y -= 16;
   const row = (label, value, f = font, size = 10) => { textRight(label, 440, size, f); textRight(value, right, size, f); y -= 16; };
   const rate = RATES[inv.regime];
-  if (inv.regime === "REBU") row("Total", money(inv.total), bold, 12);
+  if (inv.regime === "REBU" || inv.regime === "NO_SUJETA") row("Total", money(inv.total), bold, 12);
   else if (inv.type === "SIMPLIFICADA" && rate) { row("Tipo de IVA aplicado: " + rate + " % (IVA incluido)", ""); row("Total", money(inv.total), bold, 12); }
   else {
     const base = round2(inv.total / (1 + rate / 100));
@@ -340,6 +346,7 @@ $("issueDate").addEventListener("input", () =>
   $("issueDateNote").classList.toggle("hidden", !$("issueDate").value || $("issueDate").value === todayLocal()));
 $("type").onchange = syncType;
 $("regime").onchange = syncType;
+$("addLine").onclick = () => addLine();
 $("issueDate").value = todayLocal();
 addLine(); syncType();
 </script>

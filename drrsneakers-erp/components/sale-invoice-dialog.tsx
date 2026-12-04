@@ -19,6 +19,7 @@ const REGIMES = [
   ["GENERAL_10", "Régimen general — 10 %"],
   ["INTRACOMUNITARIA", "Intracomunitaria (solo factura completa)"],
   ["EXPORTACION", "Exportación"],
+  ["NO_SUJETA", "No sujeta (p. ej. entradas de eventos fuera de España)"],
 ] as const
 
 const DESTINATIONS = [

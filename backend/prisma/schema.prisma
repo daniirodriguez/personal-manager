@@ -84,6 +84,7 @@ enum FiscalRegime {
   GENERAL_10
   INTRACOMUNITARIA
   EXPORTACION
+  NO_SUJETA // fuera del IVA español, p. ej. entradas de eventos en el extranjero
 }
 
 enum ExportDestination {

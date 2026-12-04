@@ -1201,6 +1201,7 @@ export function ItemSheet({
                   <option value="GENERAL_10">Régimen general — 10 %</option>
                   <option value="INTRACOMUNITARIA">Intracomunitaria</option>
                   <option value="EXPORTACION">Exportación</option>
+                  <option value="NO_SUJETA">No sujeta (eventos fuera de España)</option>
                 </select>
               </div>
 
@@ -1319,19 +1320,20 @@ export function ItemSheet({
             )}
           </div>
         </form>
+        {/* Dentro de la ficha: así queda por encima de ella y se puede usar (la ficha es modal). */}
+        {invoiceDialogOpen && item && (
+          <SaleInvoiceDialog
+            product={item}
+            onClose={() => setInvoiceDialogOpen(false)}
+            onIssued={(invoice) => {
+              setIssuedInvoice(invoice)
+              setInvoiceDeleted(false)
+              setInvoiceDialogOpen(false)
+              if (onSaved) onSaved()
+            }}
+          />
+        )}
       </SheetContent>
-      {invoiceDialogOpen && item && (
-        <SaleInvoiceDialog
-          product={item}
-          onClose={() => setInvoiceDialogOpen(false)}
-          onIssued={(invoice) => {
-            setIssuedInvoice(invoice)
-            setInvoiceDeleted(false)
-            setInvoiceDialogOpen(false)
-            if (onSaved) onSaved()
-          }}
-        />
-      )}
     </Sheet>
   )
 }

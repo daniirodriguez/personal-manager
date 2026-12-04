@@ -975,6 +975,7 @@ export function Inventory() {
                         <option value="GENERAL_10">Régimen general — 10 %</option>
                         <option value="INTRACOMUNITARIA">Intracomunitaria</option>
                         <option value="EXPORTACION">Exportación</option>
+                        <option value="NO_SUJETA">No sujeta (eventos fuera de España)</option>
                       </select>
                     </div>
                     {sellForm.fiscalRegime === "EXPORTACION" && (

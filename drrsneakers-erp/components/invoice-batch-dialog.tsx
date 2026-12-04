@@ -19,9 +19,10 @@ const REGIME_LABELS: Record<string, string> = {
   GENERAL_10: "General 10 %",
   EXPORTACION: "Exportación",
   INTRACOMUNITARIA: "Intracomunitaria",
+  NO_SUJETA: "No sujeta",
 }
 // En lote solo se emiten simplificadas: la intracomunitaria necesita completa.
-const BATCH_REGIMES = ["REBU", "GENERAL_21", "GENERAL_10", "EXPORTACION"]
+const BATCH_REGIMES = ["REBU", "GENERAL_21", "GENERAL_10", "EXPORTACION", "NO_SUJETA"]
 
 const money = (n: number) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n)
