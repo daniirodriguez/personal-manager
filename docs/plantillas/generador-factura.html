@@ -93,9 +93,9 @@
   <section>
     <h2>Emisor</h2>
     <div class="grid">
-      <div><label for="issuerName">Nombre</label><input id="issuerName" value="Daniel Rodríguez del Río"></div>
-      <div><label for="issuerTaxId">NIF</label><input id="issuerTaxId" value="00000000T"></div>
-      <div style="grid-column:1/-1"><label for="issuerAddress">Domicilio</label><input id="issuerAddress" value="Calle Ejemplo, 1, 00000 Ciudad, Provincia, España"></div>
+      <div><label for="issuerName">Nombre</label><input id="issuerName" placeholder="Nombre y apellidos o razón social"></div>
+      <div><label for="issuerTaxId">NIF</label><input id="issuerTaxId" placeholder="00000000T"></div>
+      <div style="grid-column:1/-1"><label for="issuerAddress">Domicilio</label><input id="issuerAddress" placeholder="Calle, número, CP, población, provincia"></div>
     </div>
   </section>
 
@@ -347,6 +347,11 @@ $("issueDate").addEventListener("input", () =>
 $("type").onchange = syncType;
 $("regime").onchange = syncType;
 $("addLine").onclick = () => addLine();
+// Los datos del emisor se recuerdan en este navegador (no van en el archivo).
+for (const id of ["issuerName", "issuerTaxId", "issuerAddress"]) {
+  try { const v = localStorage.getItem("factura." + id); if (v) $(id).value = v; } catch {}
+  $(id).addEventListener("input", () => { try { localStorage.setItem("factura." + id, $(id).value); } catch {} });
+}
 $("issueDate").value = todayLocal();
 addLine(); syncType();
 </script>

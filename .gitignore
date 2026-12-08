@@ -5,3 +5,6 @@ supabase-backup-*.dump
 /backup.sql
 /*.sql
 /backups/
+
+# Configuración local de Claude Code
+.claude/
