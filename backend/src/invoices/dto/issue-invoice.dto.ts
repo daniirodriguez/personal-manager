@@ -66,9 +66,20 @@ export class BatchItemDto {
   @IsEnum(FiscalRegime)
   @IsOptional()
   fiscalRegime?: FiscalRegime;
+
+  /** Simplificada (FS) si no se indica. */
+  @IsEnum(InvoiceType)
+  @IsOptional()
+  type?: InvoiceType;
+
+  /** Obligatorio en las facturas completas (FG). */
+  @ValidateNested()
+  @Type(() => BuyerDto)
+  @IsOptional()
+  buyer?: BuyerDto;
 }
 
-/** Emisión en lote: siempre facturas simplificadas (serie FS). */
+/** Emisión en lote: simplificadas (FS) y completas (FG), cada serie en su orden. */
 export class IssueBatchDto {
   @IsArray()
   @ArrayMinSize(1)

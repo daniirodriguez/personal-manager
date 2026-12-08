@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   issueInvoice,
   storeInvoicePdf,
@@ -10,6 +9,7 @@ import {
   type SaleInvoice,
 } from "@/lib/sale-invoices"
 import { notify, confirmAction } from "@/components/feedback"
+import { BuyerFields, EMPTY_BUYER } from "@/components/buyer-fields"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- los productos llegan sin tipar desde la API */
 
@@ -46,7 +46,7 @@ export function SaleInvoiceDialog({
   const [type, setType] = useState<InvoiceType>("SIMPLIFICADA")
   const [regime, setRegime] = useState<string>(product.fiscalRegime || "")
   const [destination, setDestination] = useState<string>(product.exportDestination || "")
-  const [buyer, setBuyer] = useState({ name: "", taxId: "", address: "", country: "España" })
+  const [buyer, setBuyer] = useState(EMPTY_BUYER)
   const [busy, setBusy] = useState(false)
 
   const price = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(
@@ -150,24 +150,7 @@ export function SaleInvoiceDialog({
           {type === "COMPLETA" && (
             <div className="space-y-3 rounded-lg border border-border/60 p-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Comprador</p>
-              <div>
-                <label className={label}>Nombre o razón social</label>
-                <Input value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} required maxLength={200} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={label}>{regime === "INTRACOMUNITARIA" ? "NIF-IVA" : "NIF / CIF"}</label>
-                  <Input value={buyer.taxId} onChange={(e) => setBuyer({ ...buyer, taxId: e.target.value })} required maxLength={40} />
-                </div>
-                <div>
-                  <label className={label}>País</label>
-                  <Input value={buyer.country} onChange={(e) => setBuyer({ ...buyer, country: e.target.value })} required maxLength={80} />
-                </div>
-              </div>
-              <div>
-                <label className={label}>Domicilio fiscal</label>
-                <Input value={buyer.address} onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} required maxLength={300} placeholder="Calle, número, CP y población" />
-              </div>
+              <BuyerFields buyer={buyer} onChange={setBuyer} intracommunity={regime === "INTRACOMUNITARIA"} />
             </div>
           )}
 

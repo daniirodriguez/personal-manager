@@ -92,7 +92,9 @@ export function issueInvoice(input: {
   return postJson<SaleInvoice>("/invoices", input)
 }
 
-export function issueInvoiceBatch(items: { productId: string; fiscalRegime?: string }[]) {
+export function issueInvoiceBatch(
+  items: { productId: string; fiscalRegime?: string; type?: InvoiceType; buyer?: Buyer }[],
+) {
   return postJson<SaleInvoice[]>("/invoices/batch", { items })
 }
 

@@ -223,6 +223,51 @@ describe('InvoicesService', () => {
     ]);
   });
 
+  it('el lote emite simplificadas y completas, cada una en su serie', async () => {
+    const buyer = {
+      name: 'Tienda SL',
+      taxId: 'b12345678',
+      address: 'Calle Mayor 1, 28001 Madrid',
+      country: 'España',
+    };
+    products = {
+      fs: product('fs', { sellDate: new Date('2026-10-02T00:00:00.000Z') }),
+      fg: product('fg', {
+        sellDate: new Date('2026-10-05T00:00:00.000Z'),
+        fiscalRegime: 'GENERAL_21',
+      }),
+      fg2: product('fg2', {
+        sellDate: new Date('2026-10-01T00:00:00.000Z'),
+        fiscalRegime: 'INTRACOMUNITARIA',
+      }),
+    };
+    const result = await service.issueBatch({
+      items: [
+        { productId: 'fs' },
+        { productId: 'fg', type: 'COMPLETA', buyer },
+        { productId: 'fg2', type: 'COMPLETA', buyer },
+      ],
+    });
+    expect(result.map((i) => [i.productId, i.fullNumber])).toEqual([
+      ['fg2', 'FG-0005'],
+      ['fs', 'FS-0001'],
+      ['fg', 'FG-0006'],
+    ]);
+    expect(result[2]).toMatchObject({
+      buyerName: 'Tienda SL',
+      buyerTaxId: 'B12345678',
+    });
+  });
+
+  it('el lote no emite nada si una completa no tiene comprador', async () => {
+    products = { fs: product('fs'), fg: product('fg') };
+    await expect(
+      service.issueBatch({
+        items: [{ productId: 'fs' }, { productId: 'fg', type: 'COMPLETA' }],
+      }),
+    ).rejects.toThrow(/datos del comprador/);
+  });
+
   it('el PDF solo se guarda una vez y con su ruta', async () => {
     const invoice = await service.issue({
       productId: 'a',

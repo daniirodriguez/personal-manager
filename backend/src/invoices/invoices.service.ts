@@ -111,16 +111,17 @@ export class InvoicesService {
     });
   }
 
-  /** Emite facturas simplificadas en orden de fecha de venta. Todas o ninguna. */
+  /**
+   * Emite en lote facturas simplificadas y completas, por orden de fecha de
+   * la operación (cada serie con su numeración). Todas o ninguna.
+   */
   async issueBatch(dto: IssueBatchDto) {
     const issuer = this.issuer();
     const ids = dto.items.map((item) => item.productId);
     if (new Set(ids).size !== ids.length) {
       throw new BadRequestException('Hay productos repetidos en la lista.');
     }
-    const regimes = new Map(
-      dto.items.map((i) => [i.productId, i.fiscalRegime]),
-    );
+    const items = new Map(dto.items.map((i) => [i.productId, i]));
 
     return this.prisma.$transaction(
       async (tx) => {
@@ -134,11 +135,13 @@ export class InvoicesService {
         );
         const invoices: SaleInvoice[] = [];
         for (const product of products) {
+          const item = items.get(product.id);
           invoices.push(
             await this.create(tx, issuer, {
               product,
-              type: 'SIMPLIFICADA',
-              fiscalRegime: regimes.get(product.id),
+              type: item?.type ?? 'SIMPLIFICADA',
+              fiscalRegime: item?.fiscalRegime,
+              buyer: item?.buyer,
             }),
           );
         }
