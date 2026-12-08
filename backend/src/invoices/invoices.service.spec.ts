@@ -78,8 +78,15 @@ describe('InvoicesService', () => {
             invoices.find((i) => i.productId === where.productId) ?? null,
           ),
         ),
-        findUnique: jest.fn(({ where }: { where: { id: string } }) =>
-          Promise.resolve(invoices.find((i) => i.id === where.id) ?? null),
+        findUnique: jest.fn(
+          ({ where }: { where: { id?: string; fullNumber?: string } }) =>
+            Promise.resolve(
+              invoices.find((i) =>
+                where.fullNumber
+                  ? i.fullNumber === where.fullNumber
+                  : i.id === where.id,
+              ) ?? null,
+            ),
         ),
         delete: jest.fn(({ where }: { where: { id: string } }) => {
           invoices = invoices.filter((i) => i.id !== where.id);
@@ -266,6 +273,61 @@ describe('InvoicesService', () => {
         items: [{ productId: 'fs' }, { productId: 'fg', type: 'COMPLETA' }],
       }),
     ).rejects.toThrow(/datos del comprador/);
+  });
+
+  describe('factura hecha a mano', () => {
+    const buyer = {
+      name: 'Tienda SL',
+      taxId: 'B12345678',
+      address: 'Calle Mayor 1, 28001 Madrid',
+      country: 'España',
+    };
+    const manual = (overrides: Record<string, unknown> = {}) =>
+      service.registerManual({
+        productId: 'a',
+        type: 'COMPLETA',
+        buyer,
+        fiscalRegime: 'GENERAL_21',
+        number: 6,
+        issueDate: '2026-12-02',
+        operationDate: '2026-12-01',
+        ...overrides,
+      });
+
+    it('se registra con su número y sus fechas, y la serie sigue desde él', async () => {
+      const inv = await manual({ total: 242 });
+      expect(inv).toMatchObject({
+        fullNumber: 'FG-0006',
+        total: 242,
+        baseAmount: 200,
+        vatAmount: 42,
+      });
+      expect(inv.issueDate).toEqual(new Date('2026-12-02T00:00:00.000Z'));
+      expect(counters.FG).toBe(6);
+      products.b = product('b');
+      const next = await service.issue({
+        productId: 'b',
+        type: 'COMPLETA',
+        buyer,
+      });
+      expect(next.fullNumber).toBe('FG-0007');
+    });
+
+    it('un número antiguo no hace retroceder la serie', async () => {
+      await manual({ number: 2 });
+      expect(counters.FG).toBe(4);
+    });
+
+    it('no deja repetir un número ni poner la operación después de la expedición', async () => {
+      await manual();
+      products.b = product('b');
+      await expect(manual({ productId: 'b' })).rejects.toThrow(
+        /FG-0006 ya existe/,
+      );
+      await expect(
+        manual({ productId: 'b', number: 9, operationDate: '2026-12-05' }),
+      ).rejects.toThrow(/no puede ser posterior/);
+    });
   });
 
   it('el PDF solo se guarda una vez y con su ruta', async () => {

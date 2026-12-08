@@ -21,6 +21,7 @@ import {
   BuyerDto,
   IssueBatchDto,
   IssueInvoiceDto,
+  RegisterManualDto,
 } from './dto/issue-invoice.dto';
 
 const SERIES: Record<InvoiceType, string> = {
@@ -45,6 +46,13 @@ interface IssueRequest {
   fiscalRegime?: FiscalRegime;
   exportDestination?: ExportDestination;
   buyer?: BuyerDto;
+  /** Factura hecha fuera de la app: número, fechas e importe ya decididos. */
+  manual?: {
+    number: number;
+    issueDate: Date;
+    operationDate: Date;
+    total: number;
+  };
 }
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -108,6 +116,34 @@ export class InvoicesService {
     return this.prisma.$transaction(async (tx) => {
       const product = await this.lockProduct(tx, dto.productId);
       return this.create(tx, issuer, { ...dto, product });
+    });
+  }
+
+  /**
+   * Registra una factura hecha a mano con su número y sus fechas. Si el número
+   * es mayor que el último de la serie, la serie sigue desde él.
+   */
+  async registerManual(dto: RegisterManualDto) {
+    const issueDate = madridCalendarDate(new Date(dto.issueDate));
+    const operationDate = madridCalendarDate(new Date(dto.operationDate));
+    if (operationDate > issueDate) {
+      throw new BadRequestException(
+        'La fecha de la operación no puede ser posterior a la de expedición.',
+      );
+    }
+    const issuer = this.issuer();
+    return this.prisma.$transaction(async (tx) => {
+      const product = await this.lockProduct(tx, dto.productId);
+      return this.create(tx, issuer, {
+        ...dto,
+        product,
+        manual: {
+          number: dto.number,
+          issueDate,
+          operationDate,
+          total: round2(dto.total ?? product.sellPrice ?? 0),
+        },
+      });
     });
   }
 
@@ -262,32 +298,53 @@ export class InvoicesService {
         : null;
 
     const series = SERIES[type];
-    const counter = await tx.invoiceSeries.update({
-      where: { series },
-      data: { lastNumber: { increment: 1 } },
-    });
+    const { manual } = request;
+    let number: number;
+    if (manual) {
+      // Número elegido a mano: no puede existir ya, y la serie no retrocede.
+      const fullNumber = formatInvoiceNumber(series, manual.number);
+      if (await tx.saleInvoice.findUnique({ where: { fullNumber } })) {
+        throw new ConflictException(`La factura ${fullNumber} ya existe.`);
+      }
+      const [row] = await tx.$queryRaw<{ lastNumber: number }[]>`
+        SELECT "lastNumber" FROM "InvoiceSeries" WHERE series = ${series} FOR UPDATE`;
+      if (manual.number > (row?.lastNumber ?? 0)) {
+        await tx.invoiceSeries.update({
+          where: { series },
+          data: { lastNumber: manual.number },
+        });
+      }
+      number = manual.number;
+    } else {
+      const counter = await tx.invoiceSeries.update({
+        where: { series },
+        data: { lastNumber: { increment: 1 } },
+      });
+      number = counter.lastNumber;
+    }
+    const total = manual?.total ?? round2(product.sellPrice);
     const isCash = product.sellPlatform?.trim().toLowerCase() === 'efectivo';
     const today = madridCalendarDate(new Date());
 
     return tx.saleInvoice.create({
       data: {
         series,
-        number: counter.lastNumber,
-        fullNumber: formatInvoiceNumber(series, counter.lastNumber),
+        number,
+        fullNumber: formatInvoiceNumber(series, number),
         type,
-        issueDate: today,
-        operationDate: madridCalendarDate(
-          product.accrualDate ?? product.sellDate,
-        ),
+        issueDate: manual?.issueDate ?? today,
+        operationDate:
+          manual?.operationDate ??
+          madridCalendarDate(product.accrualDate ?? product.sellDate),
         productId: product.id,
         description: product.name,
         sku: product.sku || null,
         size: product.size || null,
         quantity: 1,
-        total: round2(product.sellPrice),
+        total,
         fiscalRegime: regime,
         exportDestination,
-        ...invoiceAmounts(product.sellPrice, regime),
+        ...invoiceAmounts(total, regime),
         paymentMethod: isCash ? 'Efectivo' : 'Plataforma / transferencia',
         platform: isCash ? null : product.sellPlatform || null,
         buyerName: type === 'COMPLETA' ? buyer.name.trim() : null,

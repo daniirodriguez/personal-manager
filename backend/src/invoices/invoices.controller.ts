@@ -11,6 +11,7 @@ import { AdminOnly } from '../auth/admin-only.decorator';
 import {
   IssueBatchDto,
   IssueInvoiceDto,
+  RegisterManualDto,
   SetPdfDto,
 } from './dto/issue-invoice.dto';
 import { InvoicesService } from './invoices.service';
@@ -39,6 +40,12 @@ export class InvoicesController {
   @Post()
   issue(@Body() dto: IssueInvoiceDto) {
     return this.invoices.issue(dto);
+  }
+
+  /** Registra una factura hecha a mano; después se sube su PDF. */
+  @Post('manual')
+  registerManual(@Body() dto: RegisterManualDto) {
+    return this.invoices.registerManual(dto);
   }
 
   @Post('batch')

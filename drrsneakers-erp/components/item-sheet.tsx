@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase"
 import { apiFetch, describeApiError } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
-import { deleteInvoice, openInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
+import { deleteInvoice, openInvoicePdf, uploadInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
 import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
 import { ChevronDown, Minus, Plus, Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
@@ -80,6 +80,7 @@ export function ItemSheet({
   // Factura guardada marcada para quitar; se aplica al guardar.
   const [removeFactura, setRemoveFactura] = useState(false)
   const facturaInputRef = useRef<HTMLInputElement>(null)
+  const salePdfInputRef = useRef<HTMLInputElement>(null)
   // Factura de venta emitida desde esta ficha (hasta que se recargue la lista).
   const [issuedInvoice, setIssuedInvoice] = useState<InvoiceSummary | null>(null)
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
@@ -193,6 +194,26 @@ export function ItemSheet({
       if (onSaved) onSaved()
     } catch (err) {
       notify(`No se ha borrado la factura.\n${err instanceof Error ? err.message : ""}`, "error")
+    }
+  }
+  // Sustituye el PDF de la factura de venta por uno hecho a mano (mismo número y datos).
+  const handleReplaceSalePdf = async (file: File | undefined) => {
+    if (!saleInvoice || !file) return
+    if (
+      !(await confirmAction({
+        title: `Sustituir el PDF de ${saleInvoice.fullNumber}`,
+        message: `Se guardará «${file.name}» como PDF de la factura ${saleInvoice.fullNumber}${saleInvoice.pdfPath ? " y se borrará el actual" : ""}.\n\nEl número y los datos de la factura no cambian: asegúrate de que el PDF lleva los mismos.`,
+        confirmLabel: "Sustituir",
+      }))
+    )
+      return
+    try {
+      const pdfPath = await uploadInvoicePdf(saleInvoice, file)
+      setIssuedInvoice({ ...saleInvoice, pdfPath })
+      notify(`PDF de ${saleInvoice.fullNumber} sustituido.`, "success")
+      if (onSaved) onSaved()
+    } catch (err) {
+      notify(`No se ha sustituido el PDF.\n${err instanceof Error ? err.message : ""}`, "error")
     }
   }
   const saleLocked = isGuest || Boolean(saleInvoice)
@@ -974,10 +995,23 @@ export function ItemSheet({
                   </div>
                   {saleInvoice ? (
                     !isGuest && (
-                      <div className="flex shrink-0 gap-2">
+                      <div className="flex shrink-0 flex-wrap justify-end gap-2">
                         <Button type="button" variant="outline" size="sm" onClick={() => openInvoicePdf(saleInvoice)}>
                           Ver factura
                         </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => salePdfInputRef.current?.click()} title="Subir un PDF hecho a mano en lugar del actual">
+                          Sustituir PDF
+                        </Button>
+                        <input
+                          ref={salePdfInputRef}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleReplaceSalePdf(e.target.files?.[0])
+                            e.target.value = ""
+                          }}
+                        />
                         <Button
                           type="button"
                           variant="outline"

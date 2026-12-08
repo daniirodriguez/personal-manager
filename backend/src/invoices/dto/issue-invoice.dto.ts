@@ -3,11 +3,16 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsEnum,
+  IsInt,
+  IsNumber,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { ExportDestination, FiscalRegime, InvoiceType } from '@prisma/client';
@@ -56,6 +61,30 @@ export class IssueInvoiceDto {
   @Type(() => BuyerDto)
   @IsOptional()
   buyer?: BuyerDto;
+}
+
+/**
+ * Registrar una factura hecha fuera de la app (por ejemplo, con la plantilla
+ * manual): se indica su número y sus fechas, y luego se sube su PDF.
+ */
+export class RegisterManualDto extends IssueInvoiceDto {
+  /** Número dentro de su serie: 6 para FG-0006. */
+  @IsInt()
+  @Min(1)
+  @Max(999999)
+  number: number;
+
+  @IsDateString()
+  issueDate: string;
+
+  @IsDateString()
+  operationDate: string;
+
+  /** Importe total de la factura. Si no se indica, el precio de venta. */
+  @IsNumber()
+  @Min(0.01)
+  @IsOptional()
+  total?: number;
 }
 
 export class BatchItemDto {

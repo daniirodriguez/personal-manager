@@ -92,6 +92,21 @@ export function issueInvoice(input: {
   return postJson<SaleInvoice>("/invoices", input)
 }
 
+/** Registra una factura hecha fuera de la app (plantilla manual, etc.). Su PDF se sube después. */
+export function registerManualInvoice(input: {
+  productId: string
+  type: InvoiceType
+  number: number
+  issueDate: string
+  operationDate: string
+  total?: number
+  fiscalRegime?: string
+  exportDestination?: string
+  buyer?: Buyer
+}) {
+  return postJson<SaleInvoice>("/invoices/manual", input)
+}
+
 export function issueInvoiceBatch(
   items: { productId: string; fiscalRegime?: string; type?: InvoiceType; buyer?: Buyer }[],
 ) {
@@ -308,6 +323,31 @@ export async function storeInvoicePdf(invoice: SaleInvoice): Promise<SaleInvoice
     throw new Error(`No se ha podido guardar el PDF de ${invoice.fullNumber}: ${error.message}`)
   }
   return postJson<SaleInvoice>(`/invoices/${invoice.id}/pdf`, { pdfPath: path }, "PATCH")
+}
+
+/**
+ * Sube un PDF hecho a mano como el de una factura. Si ya tenía uno, lo sustituye
+ * (mismo número, mismos datos: solo cambia el documento). Devuelve la ruta.
+ */
+export async function uploadInvoicePdf(
+  invoice: Pick<SaleInvoice, "id" | "fullNumber" | "pdfPath">,
+  file: File,
+): Promise<string> {
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    throw new Error("El archivo tiene que ser un PDF.")
+  }
+  if (file.size > 10 * 1024 * 1024) throw new Error("El PDF no puede pasar de 10 MB.")
+  const path = invoice.pdfPath ?? `ventas/${invoice.fullNumber}-${invoice.id}.pdf`
+  if (invoice.pdfPath) {
+    const { error } = await supabase.storage.from(BUCKET).remove([path])
+    if (error) throw new Error(`No se ha podido quitar el PDF anterior: ${error.message}`)
+  }
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, file, { upsert: false, contentType: "application/pdf" })
+  if (error) throw new Error(`No se ha podido subir el PDF de ${invoice.fullNumber}: ${error.message}`)
+  if (!invoice.pdfPath) await postJson<SaleInvoice>(`/invoices/${invoice.id}/pdf`, { pdfPath: path }, "PATCH")
+  return path
 }
 
 /**

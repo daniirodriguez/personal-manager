@@ -2,9 +2,13 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { madridDateString } from "@/lib/fiscal"
 import {
   issueInvoice,
+  registerManualInvoice,
   storeInvoicePdf,
+  uploadInvoicePdf,
   type InvoiceType,
   type SaleInvoice,
 } from "@/lib/sale-invoices"
@@ -48,15 +52,74 @@ export function SaleInvoiceDialog({
   const [destination, setDestination] = useState<string>(product.exportDestination || "")
   const [buyer, setBuyer] = useState(EMPTY_BUYER)
   const [busy, setBusy] = useState(false)
+  // «Ya la tengo hecha»: se registra con su número y sus fechas y se sube su PDF.
+  const [manual, setManual] = useState(false)
+  const [number, setNumber] = useState("")
+  const [issueDate, setIssueDate] = useState(() => madridDateString(new Date().toISOString()))
+  const [operationDate, setOperationDate] = useState(() =>
+    product.accrualDate || product.sellDate ? madridDateString(product.accrualDate ?? product.sellDate) : "",
+  )
+  const [total, setTotal] = useState(String(product.sellPrice ?? ""))
+  const [file, setFile] = useState<File | null>(null)
 
   const price = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(
     Number(product.sellPrice) || 0,
   )
   const needsComplete = regime === "INTRACOMUNITARIA" && type !== "COMPLETA"
 
+  const submitManual = async () => {
+    const series = type === "COMPLETA" ? "FG" : "FS"
+    const n = Number(number)
+    const amount = Number(total.replace(",", "."))
+    if (!Number.isInteger(n) || n < 1) return notify("Indica el número de la factura (por ejemplo, 6 para FG-0006).", "error")
+    if (!(amount > 0)) return notify("Indica el importe total de la factura.", "error")
+    if (!file) return notify("Elige el PDF de la factura.", "error")
+    const fullNumber = `${series}-${String(n).padStart(4, "0")}`
+    if (
+      !(await confirmAction({
+        title: "Registrar factura",
+        message: `Se registrará la factura ${fullNumber} con el PDF «${file.name}».\n\nSi su número es mayor que el último de la serie ${series}, la app seguirá desde él.`,
+        confirmLabel: "Registrar",
+      }))
+    )
+      return
+    setBusy(true)
+    let invoice: SaleInvoice
+    try {
+      invoice = await registerManualInvoice({
+        productId: product.id,
+        type,
+        number: n,
+        issueDate,
+        operationDate,
+        total: amount,
+        fiscalRegime: regime,
+        exportDestination: regime === "EXPORTACION" && destination ? destination : undefined,
+        buyer: type === "COMPLETA" ? buyer : undefined,
+      })
+    } catch (err) {
+      setBusy(false)
+      notify(`No se ha registrado la factura.\n${err instanceof Error ? err.message : ""}`, "error")
+      return
+    }
+    try {
+      invoice = { ...invoice, pdfPath: await uploadInvoicePdf(invoice, file) }
+    } catch (err) {
+      notify(
+        `La factura ${invoice.fullNumber} está registrada, pero su PDF no se ha subido.\n${
+          err instanceof Error ? err.message : ""
+        }\nSúbelo con «Sustituir PDF» en la ficha.`,
+        "error",
+      )
+    }
+    setBusy(false)
+    onIssued(invoice)
+  }
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (needsComplete) return
+    if (manual) return submitManual()
     const series = type === "COMPLETA" ? "FG" : "FS"
     if (
       !(await confirmAction({
@@ -100,13 +163,29 @@ export function SaleInvoiceDialog({
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto p-6 rounded-xl bg-card border border-border shadow-2xl text-card-foreground space-y-4">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight">Emitir factura de venta</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{manual ? "Registrar factura hecha a mano" : "Emitir factura de venta"}</h2>
           <p className="text-sm text-muted-foreground">
             {product.name} · {price}
           </p>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-border/60 p-1 text-sm">
+            {[
+              [false, "Emitirla con la app"],
+              [true, "Ya la tengo hecha"],
+            ].map(([value, text]) => (
+              <button
+                key={String(value)}
+                type="button"
+                onClick={() => setManual(value as boolean)}
+                className={`rounded-md px-3 py-1.5 font-medium transition-colors ${manual === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+              >
+                {text as string}
+              </button>
+            ))}
+          </div>
+
           <div>
             <label className={label}>Tipo de factura</label>
             <select value={type} onChange={(e) => setType(e.target.value as InvoiceType)} className={select}>
@@ -154,16 +233,46 @@ export function SaleInvoiceDialog({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Fecha de expedición: hoy. Fecha de la operación: la de la venta. El número se asigna al emitir.
-          </p>
+          {manual ? (
+            <div className="space-y-3 rounded-lg border border-border/60 p-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={label}>Número ({type === "COMPLETA" ? "FG" : "FS"}-…)</label>
+                  <Input inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))} placeholder="6" required />
+                </div>
+                <div>
+                  <label className={label}>Importe total (€)</label>
+                  <Input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} required />
+                </div>
+                <div>
+                  <label className={label}>Fecha de expedición</label>
+                  <Input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
+                </div>
+                <div>
+                  <label className={label}>Fecha de la operación</label>
+                  <Input type="date" value={operationDate} onChange={(e) => setOperationDate(e.target.value)} required />
+                </div>
+              </div>
+              <div>
+                <label className={label}>PDF de la factura</label>
+                <Input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Pon los mismos datos que lleva el PDF: con ellos se calculan el IVA y el Excel del trimestre.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Fecha de expedición: hoy. Fecha de la operación: la de la venta. El número se asigna al emitir.
+            </p>
+          )}
 
           <div className="flex gap-3">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
             <Button type="submit" className="flex-1" disabled={busy || needsComplete}>
-              {busy ? "Emitiendo…" : "Emitir factura"}
+              {busy ? (manual ? "Registrando…" : "Emitiendo…") : manual ? "Registrar factura" : "Emitir factura"}
             </Button>
           </div>
         </form>
