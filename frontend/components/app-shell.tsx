@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { gsap } from "gsap"
 import { useGSAP } from "@gsap/react"
 import { TopBar } from "@/components/top-bar"
+import { DynamicFavicon } from "@/components/brand-logo"
 import { MobileNav } from "@/components/mobile-nav"
 import { FeedbackHost } from "@/components/feedback"
 import { MeshBackground } from "@/components/mesh-background"
@@ -60,6 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div ref={rootRef} className="relative isolate min-h-dvh text-foreground">
       <MeshBackground />
+      <DynamicFavicon />
       <TopBar />
       <main className="relative min-w-0">
         <div ref={contentRef} className="mx-auto w-full max-w-[1600px] min-w-0 p-4 pb-32 sm:p-6 sm:pb-32 lg:px-8 lg:pt-6 lg:pb-16">

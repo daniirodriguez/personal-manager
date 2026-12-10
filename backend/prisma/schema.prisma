@@ -421,3 +421,12 @@ model FinanceSetting {
   value     Json
   updatedAt DateTime @updatedAt
 }
+
+/// Archivos de personalización de la app (por ejemplo el logo), subidos desde
+/// la web en lugar de estar en el código.
+model AppAsset {
+  key       String   @id // "logo"
+  mime      String // image/png o image/jpeg
+  data      Bytes
+  updatedAt DateTime @updatedAt
+}

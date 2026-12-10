@@ -51,6 +51,11 @@ describe('API (e2e, sin servicios externos)', () => {
 
   const product = { id: 'p1', name: 'Producto de prueba' };
   const prisma = {
+    appAsset: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     saleInvoice: {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
@@ -344,6 +349,39 @@ describe('API (e2e, sin servicios externos)', () => {
         .send(body)
         .expect(400);
       expect(prisma.product.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('logo (/branding)', () => {
+    it('cualquiera puede saber si hay logo, sin iniciar sesión', async () => {
+      await request(app.getHttpServer())
+        .get('/branding')
+        .expect(200)
+        .expect({ logo: null });
+    });
+
+    it('sin logo subido, /branding/logo da 404', async () => {
+      await request(app.getHttpServer()).get('/branding/logo').expect(404);
+    });
+
+    it('el invitado no puede cambiar el logo', async () => {
+      await request(app.getHttpServer())
+        .put('/branding/logo')
+        .set(as('token-guest'))
+        .send({ mime: 'image/png', data: 'iVBORw0KGgo=' })
+        .expect(403);
+    });
+
+    it('rechaza un archivo que no es una imagen', async () => {
+      await request(app.getHttpServer())
+        .put('/branding/logo')
+        .set(as('token-admin'))
+        .send({
+          mime: 'image/png',
+          data: Buffer.from('hola').toString('base64'),
+        })
+        .expect(400);
+      expect(prisma.appAsset.upsert).not.toHaveBeenCalled();
     });
   });
 

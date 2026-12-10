@@ -12,6 +12,7 @@ import { AccountsModule } from './accounts/accounts.module';
 import { FinanceModule } from './finance/finance.module';
 import { InvestmentsModule } from './investments/investments.module';
 import { WealthModule } from './wealth/wealth.module';
+import { BrandingModule } from './branding/branding.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { WealthModule } from './wealth/wealth.module';
     FinanceModule,
     InvestmentsModule,
     WealthModule,
+    BrandingModule,
   ],
   controllers: [AppController, JobsController],
   providers: [AppService],

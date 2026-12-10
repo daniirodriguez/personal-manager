@@ -1,14 +1,16 @@
 "use client"
 
-import Image from "next/image"
+import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LogOut, Search } from "lucide-react"
+import { ImageUp, LogOut, Search } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isActive, isBusinessPath, mainItems, openCommandPalette } from "@/components/nav-items"
 import { usePill } from "@/lib/use-pill"
 import { supabase } from "@/lib/supabase"
 import { useUserRole } from "@/components/auth-guard"
+import { BrandLogo } from "@/components/brand-logo"
+import { LogoDialog } from "@/components/logo-dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,6 +30,7 @@ export function TopBar() {
   const { listRef, pillRef } = usePill<HTMLElement, HTMLSpanElement>(pathname)
   const role = useUserRole()
   const isAdmin = role === "admin"
+  const [logoOpen, setLogoOpen] = useState(false)
 
   const active = (href: string) => (href === "/erp-negocio" ? isBusinessPath(pathname) : isActive(pathname, href))
 
@@ -38,7 +41,7 @@ export function TopBar() {
         className="glass mx-auto grid h-16 max-w-[1600px] grid-cols-[1fr_auto] items-center gap-4 rounded-[22px] px-3 sm:px-4 lg:grid-cols-[1fr_auto_1fr]"
       >
         <Link href="/" data-intro="item" className="flex items-center gap-3 justify-self-start rounded-full pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <Image src="/drr-logo.png" alt="Logo de drrsneakers" width={34} height={34} className="size-[34px] object-contain" priority />
+          <BrandLogo size={34} />
           <span className="hidden flex-col leading-tight sm:flex">
             <span className="font-display text-[15px] font-extrabold text-foreground">drrsneakers</span>
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Finanzas · Negocio</span>
@@ -99,7 +102,7 @@ export function TopBar() {
               aria-label="Perfil y cerrar sesión"
               className="flex items-center gap-2 rounded-full border border-[var(--rim)] bg-background/30 p-1 transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:pr-3"
             >
-              <Image src="/drr-logo.png" alt="" width={30} height={30} className="size-[30px] rounded-full bg-black/40 object-contain p-0.5" />
+              <BrandLogo size={30} className="rounded-full bg-black/40 p-0.5" />
               <span className="hidden text-[13px] font-semibold text-foreground lg:inline">Dani R.</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48 rounded-2xl">
@@ -107,6 +110,12 @@ export function TopBar() {
                 {isAdmin ? "Administrador" : "Invitado (solo lectura)"}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              {isAdmin && (
+                <DropdownMenuItem onSelect={() => setLogoOpen(true)}>
+                  <ImageUp className="size-4" aria-hidden="true" />
+                  Logo
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => void supabase.auth.signOut()} className="text-red-400 focus:text-red-300">
                 <LogOut className="size-4" aria-hidden="true" />
                 Cerrar sesión
@@ -115,6 +124,7 @@ export function TopBar() {
           </DropdownMenu>
         </div>
       </div>
+      {logoOpen && <LogoDialog onClose={() => setLogoOpen(false)} />}
     </header>
   )
 }

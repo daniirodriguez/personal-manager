@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { createValidationPipe } from './validation';
@@ -16,7 +17,9 @@ function parseCorsOrigins(value: string | undefined): string[] {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // El logo se sube en base64 dentro del JSON: hasta ~700 KB por petición.
+  app.useBodyParser('json', { limit: '1mb' });
 
   const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
   if (corsOrigins.length > 0) {

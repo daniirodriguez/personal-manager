@@ -1,5 +1,6 @@
 import { apiFetch, describeApiError } from "@/lib/api"
 import { supabase } from "@/lib/supabase"
+import { loadLogoBytes } from "@/lib/branding"
 import { notify } from "@/components/feedback"
 
 /* Facturas de venta: emisión (backend), PDF (navegador) y almacén (Supabase). */
@@ -296,15 +297,8 @@ export async function buildInvoicePdf(
 
 // --- Logo ---------------------------------------------------------------------
 
-let logoPromise: Promise<InvoiceLogo | undefined> | null = null
-
-/** Logo de public/logo-factura.jpg. Si no carga, la factura sale sin logo. */
-function loadLogo(): Promise<InvoiceLogo | undefined> {
-  logoPromise ??= fetch("/logo-factura.jpg")
-    .then(async (res) => (res.ok ? { bytes: new Uint8Array(await res.arrayBuffer()), type: "jpg" as const } : undefined))
-    .catch(() => undefined)
-  return logoPromise
-}
+/** Logo subido desde la web (menú del perfil › Logo). Sin logo, la factura sale sin él. */
+const loadLogo = (): Promise<InvoiceLogo | undefined> => loadLogoBytes()
 
 // --- Almacén ------------------------------------------------------------------
 

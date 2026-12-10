@@ -2,13 +2,13 @@
 
 Gestor personal y de negocio para un autónomo en España que revende zapatillas, ropa, coleccionables y entradas. En una sola aplicación junta el negocio (inventario, ventas por plataforma, facturación con series y regímenes de IVA, avisos de devoluciones y reservas) con las finanzas personales, las inversiones y el patrimonio.
 
-Lo uso a diario para llevar mi negocio de reventa, **drrsneakers**: de ahí el nombre y el logo que aparecen dentro de la aplicación.
+Lo uso a diario para llevar mi negocio de reventa. El logo no está en el código: cada uno sube el suyo desde la propia aplicación (menú del perfil › Logo) y se usa en la barra superior, en el icono de la pestaña y del móvil y en los PDF de las facturas.
 
 ## Qué hace
 
 - **Inventario y ventas.** Ficha de cada artículo con compra, gastos, envío y venta; estados (disponible, reservado, en envío, vendido, devolución); alta de varias unidades a la vez; venta rápida desde la lista.
 - **Fiscalidad.** Regímenes REBU, general (21 % y 10 %), exportación, entrega intracomunitaria y operación no sujeta; fecha de devengo de cada venta; cálculo del IVA y del beneficio; facturas de compra y justificantes; exportación trimestral a Excel para la gestoría; seguimiento DAC7 por plataforma.
-- **Facturas de venta.** Series FS (simplificada) y FG (completa) con numeración correlativa por fecha de la operación y PDF con logo. Emisión individual o por lotes del trimestre (mezclando FS y FG, con los datos del comprador de cada FG), registro de facturas hechas a mano con su PDF, sustitución del PDF de una factura y plantillas HTML para hacerlas fuera de la app.
+- **Facturas de venta.** Series FS (simplificada) y FG (completa) con numeración correlativa por fecha de la operación y PDF con el logo que subas. Emisión individual o por lotes del trimestre (mezclando FS y FG, con los datos del comprador de cada FG), registro de facturas hechas a mano con su PDF, y sustitución del PDF de una factura.
 - **Avisos por correo.** Fin del plazo de devolución y lanzamientos de reservas, con una tarea diaria en GitHub Actions.
 - **Cuentas.** Titulares, líneas, tarjetas y cuentas de plataformas, con los secretos cifrados (AES-256-GCM).
 - **Finanzas personales.** Presupuesto mensual por bloques, cuentas, deudas e importación desde Excel; seguimiento de «dinero en cuentas» desde un punto de partida.
@@ -34,7 +34,6 @@ frontend/          aplicación web (Next.js)
   app/             páginas
   components/      componentes de interfaz
   lib/             lógica compartida: API, fiscalidad, PDF, importación de Excel…
-docs/plantillas/   plantillas HTML para hacer facturas a mano
 .github/workflows/ tarea diaria de avisos
 ```
 

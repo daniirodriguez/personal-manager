@@ -8,3 +8,6 @@ supabase-backup-*.dump
 
 # Configuración local de Claude Code
 .claude/
+
+# Plantillas de factura personales (con mi logo): solo en local, nunca en el repositorio
+docs/plantillas/
