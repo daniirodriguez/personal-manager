@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { BUSINESS_START_DATE, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
 import { downloadQuarterlyExport } from "@/lib/quarterly-export"
+import { downloadGestorZip } from "@/lib/gestor-export"
 import { InvoiceBatchDialog, pendingInvoiceSales } from "@/components/invoice-batch-dialog"
 import { useUserRole } from "@/components/auth-guard"
 
@@ -81,18 +82,32 @@ export function Dashboard() {
   const [ivaYear, setIvaYear] = useState(String(now.getFullYear()))
   const [ivaQuarter, setIvaQuarter] = useState(String(Math.floor(now.getMonth() / 3) + 1))
   const [exporting, setExporting] = useState(false)
+  const [exportStep, setExportStep] = useState("")
   const [batchOpen, setBatchOpen] = useState(false)
   const userRole = useUserRole()
 
+  // Administrador: ZIP con el Excel y las facturas en PDF. Invitado: solo el Excel
+  // (las facturas del almacén solo las puede descargar el administrador).
   const handleExport = async () => {
     setExporting(true)
     try {
-      await downloadQuarterlyExport(products, Number(ivaYear), Number(ivaQuarter))
+      if (userRole === "admin") {
+        const r = await downloadGestorZip(products, Number(ivaYear), Number(ivaQuarter), setExportStep)
+        notify(
+          r.problems
+            ? `ZIP descargado: ${r.purchases} facturas de compra y ${r.sales} de venta. Hay ${r.problems} cosas pendientes: míralas en LEEME.txt.`
+            : `ZIP descargado: ${r.purchases} facturas de compra y ${r.sales} de venta.`,
+          r.problems ? "info" : "success",
+        )
+      } else {
+        await downloadQuarterlyExport(products, Number(ivaYear), Number(ivaQuarter))
+      }
     } catch (err) {
       console.error("Error al exportar:", err)
-      notify("No se ha podido generar el Excel. Inténtalo de nuevo.", "error")
+      notify(`No se ha podido generar la exportación.\n${err instanceof Error ? err.message : ""}`, "error")
     } finally {
       setExporting(false)
+      setExportStep("")
     }
   }
 
@@ -499,7 +514,7 @@ export function Dashboard() {
             </Select>
             <Button variant="outline" onClick={handleExport} disabled={exporting || products.length === 0}>
               <Download className="size-4" />
-              {exporting ? "Generando…" : "Exportar para el gestor"}
+              {exporting ? exportStep || "Generando…" : "Exportar para el gestor"}
             </Button>
             {userRole === "admin" && (
               <Button variant="outline" onClick={() => setBatchOpen(true)} disabled={products.length === 0}>

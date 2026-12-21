@@ -69,14 +69,19 @@ export function quarterlyData(products: any[], year: number, quarter: number) {
   const sales = products
     .filter((p) => SALE_STATUSES.includes(p.status) && p.sellPrice != null && inPeriod(p.sellDate))
     .sort((a, b) => +new Date(a.sellDate) - +new Date(b.sellDate))
-  const purchases = products
+  // Las compras en devolución no se dan al gestor como compras: se van a recuperar.
+  // Se devuelven aparte para avisar de ellas (LEEME del ZIP).
+  const inQuarter = products
     .filter((p) => inPeriod(p.purchaseDate))
     .sort((a, b) => +new Date(a.purchaseDate) - +new Date(b.purchaseDate))
+  const purchases = inQuarter.filter((p) => p.status !== "DEVOLUCION")
+  const returns = inQuarter.filter((p) => p.status === "DEVOLUCION")
 
-  return { sales, purchases }
+  return { sales, purchases, returns }
 }
 
-export async function downloadQuarterlyExport(products: any[], year: number, quarter: number) {
+/** Genera el Excel del trimestre y lo devuelve (sin descargarlo). */
+export async function buildQuarterlyWorkbook(products: any[], year: number, quarter: number) {
   const { sales, purchases } = quarterlyData(products, year, quarter)
   const ExcelJS = (await import("exceljs")).default
   const book = new ExcelJS.Workbook()
@@ -233,17 +238,30 @@ export async function downloadQuarterlyExport(products: any[], year: number, qua
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } }
   }
   const buffer = await book.xlsx.writeBuffer()
-  const blob = new Blob([buffer], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  })
-  const url = URL.createObjectURL(blob)
+  return {
+    bytes: new Uint8Array(buffer as ArrayBuffer),
+    fileName: `${year}-T${quarter}-ventas-y-compras.xlsx`,
+    stats: { sales: sales.length, purchases: purchases.length, missingInvoices, missingProofs },
+  }
+}
+
+/** Descarga un archivo generado en el navegador. */
+export function saveFile(bytes: Uint8Array, fileName: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
   const link = document.createElement("a")
   link.href = url
-  link.download = `${year}-T${quarter}-ventas-y-compras.xlsx`
+  link.download = fileName
   document.body.appendChild(link)
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
-  return { sales: sales.length, purchases: purchases.length, missingInvoices, missingProofs }
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+/** Solo el Excel del trimestre (lo que descarga un invitado). */
+export async function downloadQuarterlyExport(products: any[], year: number, quarter: number) {
+  const { bytes, fileName, stats } = await buildQuarterlyWorkbook(products, year, quarter)
+  saveFile(bytes, fileName, XLSX_TYPE)
+  return stats
 }
