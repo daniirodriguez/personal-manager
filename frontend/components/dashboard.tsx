@@ -238,8 +238,9 @@ export function Dashboard() {
 
   // Revisión necesaria: operaciones desde el alta que siguen sin régimen fiscal indicado.
   // Los registros anteriores al 28/09/2026 se consideran anteriores al inicio de actividad.
+  // Las compras en devolución no cuentan: se van a recuperar y no hay nada que corregir.
   const purchasesNeedsReview = products.filter((p) => {
-    if (!p.purchaseDate || p.purchaseFiscalRegime) return false
+    if (!p.purchaseDate || p.purchaseFiscalRegime || p.status === "DEVOLUCION") return false
     return new Date(p.purchaseDate) >= BUSINESS_START_DATE
   })
   const salesNeedsReview = products.filter((p) => {

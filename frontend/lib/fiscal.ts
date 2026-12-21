@@ -21,7 +21,8 @@ interface InvoiceCheckProduct {
 export function purchaseInvoiceStatus(product: InvoiceCheckProduct): PurchaseInvoiceStatus {
   if (!product.purchaseDate || new Date(product.purchaseDate) < BUSINESS_START_DATE) return "before-start"
   if (product.facturaUrl) return "ok"
-  if (product.purchaseFiscalRegime === "REBU") return "missing-proof"
+  // REBU y «No apto» no deducen IVA: basta un justificante de la compra.
+  if (product.purchaseFiscalRegime === "REBU" || product.purchaseFiscalRegime === "NO_APTO") return "missing-proof"
   if (!product.purchaseFiscalRegime) return "no-regime"
   return "missing"
 }

@@ -699,6 +699,7 @@ export function ItemSheet({
                   <option value="CUSTOM_VAT">IVA personalizado</option>
                   <option value="IMPORT_EXEMPT">Importación / exención de IVA</option>
                   <option value="VAT_0">VAT 0</option>
+                  <option value="NO_APTO">No apto — IVA no deducible, coste íntegro</option>
                 </select>
               </div>
               {formData.purchaseFiscalRegime === "CUSTOM_VAT" && (

@@ -76,6 +76,9 @@ enum PurchaseFiscalRegime {
   CUSTOM_VAT
   IMPORT_EXEMPT
   VAT_0
+  /// IVA de la compra no deducible (por ejemplo, factura a nombre de otra persona):
+  /// el coste cuenta íntegro y la compra no se marca como pendiente de revisar.
+  NO_APTO
 }
 
 enum FiscalRegime {

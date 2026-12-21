@@ -4,6 +4,7 @@ export type PurchaseFiscalRegime =
   | "CUSTOM_VAT"
   | "IMPORT_EXEMPT"
   | "VAT_0"
+  | "NO_APTO" // IVA de la compra no deducible: coste íntegro, como en REBU
 
 // The product price includes VAT. Shipping and extra costs are added separately.
 export function calculatePurchaseTax(

@@ -25,6 +25,7 @@ const PURCHASE_REGIME_LABELS: Record<string, string> = {
   CUSTOM_VAT: "IVA personalizado",
   IMPORT_EXEMPT: "Importación exenta",
   VAT_0: "IVA 0 %",
+  NO_APTO: "No apto (IVA no deducible)",
 }
 
 const DESTINATION_LABELS: Record<string, string> = {
