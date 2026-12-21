@@ -23,6 +23,8 @@ export class FinAccountDto {
   @IsNumber() @IsOptional() balance?: number;
   @IsInt() @IsOptional() order?: number;
   @IsBoolean() @IsOptional() archived?: boolean;
+  /** Notas libres de la cuenta: hasta 100.000 caracteres. */
+  @IsString() @IsOptional() @MaxLength(100_000) notes?: string | null;
 }
 
 export class CategoryDto {

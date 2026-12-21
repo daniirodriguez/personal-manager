@@ -409,6 +409,14 @@ describe('API (e2e, sin servicios externos)', () => {
         .expect(403);
     });
 
+    it('las notas de una cuenta no pueden pasar de 100.000 caracteres', async () => {
+      await request(app.getHttpServer())
+        .patch('/finance/accounts/a1')
+        .set(as('token-admin'))
+        .send({ notes: 'x'.repeat(100_001) })
+        .expect(400);
+    });
+
     it('el mes debe tener formato AAAA-MM', async () => {
       await request(app.getHttpServer())
         .get('/finance?month=noviembre')

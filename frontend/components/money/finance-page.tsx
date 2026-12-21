@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, FileUp, HandCoins, Landmark, Pencil, Plus, Trash2 } from "lucide-react"
+import { ChevronLeft, ChevronRight, FileUp, HandCoins, Landmark, NotebookPen, Pencil, Plus, Trash2 } from "lucide-react"
 import { gsap } from "gsap"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,6 +56,7 @@ export function FinancePage() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [importing, setImporting] = useState<MoneyImport | null>(null)
   const [trackingOpen, setTrackingOpen] = useState(false)
+  const [notesFor, setNotesFor] = useState<FinAccount | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const animated = useRef(false)
 
@@ -248,6 +249,12 @@ export function FinancePage() {
                   <span className="min-w-0 truncate">{a.name}<span className="block text-[11px] text-muted-foreground">{ACCOUNT_KIND_LABELS[a.kind]}{a.balanceUpdatedAt ? ` · actualizado ${dateEs(a.balanceUpdatedAt)}` : ""}</span></span>
                   <b className={cn("ml-auto font-semibold tabular-nums", a.balance < 0 && "text-red-400")}>{eur2(a.balance)}</b>
                 </button>
+                {a.kind === "EFECTIVO" && (
+                  <button type="button" aria-label={`Anotaciones de ${a.name}`} title="Anotaciones" onClick={() => setNotesFor(a)} className="relative grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+                    <NotebookPen className="size-3.5" />
+                    {a.notes && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />}
+                  </button>
+                )}
                 <button type="button" aria-label={`Borrar la cuenta ${a.name}`} title="Borrar cuenta" onClick={() => void removeItem("accounts", a.id, `la cuenta «${a.name}». Las anotaciones que la usaban se quedan sin cuenta`)} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3.5" /></button>
               </div>
             ))}
@@ -315,6 +322,8 @@ export function FinancePage() {
       </button>
 
       {dialog && data && <FinanceDialog dialog={dialog} data={data} month={month} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load() }} />}
+
+      {notesFor && <NotesDialog account={notesFor} onClose={() => setNotesFor(null)} onSaved={() => { setNotesFor(null); load() }} />}
 
       {trackingOpen && <TrackingDialog tracking={tracking} banks={totalBanks} onClose={() => setTrackingOpen(false)} onSaved={() => { setTrackingOpen(false); load() }} />}
 
@@ -606,6 +615,55 @@ function TrackingDialog({ tracking, banks, onClose, onSaved }: { tracking: Track
           Desde el {dateEs(tracking.startDate)}: {eur2(tracking.startAmount)} + {eur2(tracking.income)} de ingresos − {eur2(tracking.expense)} de gastos = <b className="text-foreground">{eur2(tracking.expected)}</b>
         </p>
       )}
+    </FormModal>
+  )
+}
+
+/** Anotaciones libres de una cuenta (por ejemplo, el efectivo): como las notas de una hoja de cálculo, pero sin límite práctico. */
+function NotesDialog({ account, onClose, onSaved }: { account: FinAccount; onClose: () => void; onSaved: () => void }) {
+  const [text, setText] = useState(account.notes ?? "")
+  const [busy, setBusy] = useState(false)
+  const changed = text !== (account.notes ?? "")
+  const close = async () => {
+    if (changed && !(await confirmAction({ title: "Cambios sin guardar", message: "Si cierras ahora se pierden los cambios de las anotaciones.", confirmLabel: "Cerrar sin guardar", destructive: true }))) return
+    onClose()
+  }
+  const save = async () => {
+    if (!changed) return onClose()
+    setBusy(true)
+    try {
+      await api(`/finance/accounts/${account.id}`, "PATCH", { notes: text })
+      notify("Anotaciones guardadas.", "success")
+      onSaved()
+    } catch (e) {
+      notify(`No se han guardado.\n${e instanceof Error ? e.message : ""}`, "error")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const updated = account.notesUpdatedAt ? new Date(account.notesUpdatedAt).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : null
+  return (
+    <FormModal title={`Anotaciones · ${account.name}`} onClose={() => void close()} onSubmit={save} busy={busy} submitLabel="Guardar" wide>
+      <textarea
+        aria-label={`Anotaciones de ${account.name}`}
+        autoFocus
+        value={text}
+        maxLength={100_000}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // Ctrl+S o Cmd+S guarda sin cerrar el teclado en el móvil
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault()
+            void save()
+          }
+        }}
+        placeholder="Apunta aquí lo que quieras del efectivo: quién te debe, entregas, lo que guardas en cada sitio…"
+        className="min-h-[55dvh] w-full resize-y rounded-xl border border-input bg-background p-3 text-sm leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <p className="text-xs text-muted-foreground">
+        {updated ? `Última vez guardado: ${updated}` : "Aún sin anotaciones"} · {text.length.toLocaleString("es-ES")} caracteres
+        {changed && <span className="text-amber-300"> · sin guardar</span>}
+      </p>
     </FormModal>
   )
 }

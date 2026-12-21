@@ -16,6 +16,7 @@ export function FormModal({
   busy,
   submitLabel = "Guardar",
   onDelete,
+  wide,
   children,
 }: {
   title: string
@@ -24,6 +25,8 @@ export function FormModal({
   busy?: boolean
   submitLabel?: string
   onDelete?: () => void
+  /** Ventana ancha, para textos largos. */
+  wide?: boolean
   children: React.ReactNode
 }) {
   const ref = useRef<HTMLFormElement>(null)
@@ -43,7 +46,7 @@ export function FormModal({
           e.preventDefault()
           void onSubmit()
         }}
-        className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-[22px] border border-[var(--rim)] bg-popover p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-pop)] sm:p-6"
+        className={`max-h-[88dvh] w-full ${wide ? "max-w-3xl" : "max-w-md"} overflow-y-auto rounded-[22px] border border-[var(--rim)] bg-popover p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-pop)] sm:p-6`}
       >
         <h2 className="mb-4 text-lg font-bold">{title}</h2>
         <div className="grid gap-3">{children}</div>

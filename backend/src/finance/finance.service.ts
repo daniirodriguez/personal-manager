@@ -149,6 +149,10 @@ export class FinanceService {
         ...dto,
         ...(dto.name !== undefined && { name: dto.name.trim() }),
         ...(dto.balance !== undefined && { balanceUpdatedAt: new Date() }),
+        ...(dto.notes !== undefined && {
+          notes: dto.notes?.trim() ? dto.notes : null,
+          notesUpdatedAt: new Date(),
+        }),
       },
     });
   }

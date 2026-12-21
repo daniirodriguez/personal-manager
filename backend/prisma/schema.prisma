@@ -278,6 +278,9 @@ model FinAccount {
   balanceUpdatedAt DateTime?
   order            Int            @default(0)
   archived         Boolean        @default(false)
+  /// Notas libres de la cuenta (por ejemplo, el detalle del efectivo).
+  notes            String?
+  notesUpdatedAt   DateTime?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   entries          FinEntry[]

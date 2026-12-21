@@ -8,7 +8,7 @@ export type DebtDirection = "DEBO" | "ME_DEBEN"
 export type InvestmentKind = "FONDO" | "ETF" | "CRIPTO" | "ACCION" | "OTRO"
 export type PriceSource = "KRAKEN" | "YAHOO" | "MANUAL"
 
-export interface FinAccount { id: string; name: string; kind: AccountKind; balance: number; balanceUpdatedAt: string | null; order: number; archived: boolean }
+export interface FinAccount { id: string; name: string; kind: AccountKind; balance: number; balanceUpdatedAt: string | null; order: number; archived: boolean; notes: string | null; notesUpdatedAt: string | null }
 export interface Category { id: string; name: string; block: Block; monthlyBudget: number | null; order: number; archived: boolean }
 export interface Entry { id: string; categoryId: string; amount: number; date: string; accountId: string | null; note: string | null }
 export interface DebtPayment { id: string; amount: number; date: string; note: string | null }
