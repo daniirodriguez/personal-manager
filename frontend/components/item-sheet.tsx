@@ -225,7 +225,8 @@ export function ItemSheet({
   const saleLocked = isGuest || Boolean(saleInvoice)
   const canIssueInvoice =
     !isGuest && isEditing && !saleInvoice &&
-    ["ENVIO", "PENDIENTE", "VENDIDO"].includes(item?.status) && Number(item?.sellPrice) > 0
+    ["ENVIO", "PENDIENTE", "VENDIDO"].includes(item?.status) && Number(item?.sellPrice) > 0 &&
+    item?.fiscalRegime !== "NO_APTO" // venta personal: no lleva factura
 
   const returnTrackingEnabled =
   formData.returnEligible && formData.status !== "VENDIDO"
@@ -1277,6 +1278,7 @@ export function ItemSheet({
                   <option value="INTRACOMUNITARIA">Intracomunitaria</option>
                   <option value="EXPORTACION">Exportación</option>
                   <option value="NO_SUJETA">No sujeta (eventos fuera de España)</option>
+                  <option value="NO_APTO">No apto — venta personal, no es del negocio (sin factura)</option>
                 </select>
               </div>
 

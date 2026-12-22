@@ -166,6 +166,13 @@ describe('InvoicesService', () => {
     });
   });
 
+  it('no factura una venta «No apto» (personal)', async () => {
+    products.a = product('a', { fiscalRegime: 'NO_APTO' });
+    await expect(
+      service.issue({ productId: 'a', type: 'SIMPLIFICADA' }),
+    ).rejects.toThrow(/No apto/);
+  });
+
   it('usa el régimen indicado si el producto no lo tiene (p. ej. efectivo)', async () => {
     products.a = product('a', { fiscalRegime: null, sellPlatform: 'Efectivo' });
     await expect(

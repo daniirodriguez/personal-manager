@@ -52,6 +52,7 @@ export function HomePage() {
     let total = 0
     for (const p of products ?? []) {
       if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status ?? "") || p.sellPrice == null) continue
+      if (p.fiscalRegime === "NO_APTO") continue // venta personal, no es del negocio
       const d = (p.sellDate || p.purchaseDate || "").slice(0, 7)
       if (d !== month) continue
       total += calculateSaleTax(p)?.netProfit ?? calculateGrossProfit(p)

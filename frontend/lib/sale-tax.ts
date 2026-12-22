@@ -90,6 +90,11 @@ export function calculateSaleTax(
       warning =
         "Se muestra 0 € como estimación provisional. El tratamiento depende del tipo de operación, del cliente y de las obligaciones aplicables."
       break
+    case "NO_APTO":
+      vat = 0
+      description = "Venta personal"
+      warning = "Venta «No apto»: algo tuyo que no es del negocio. No lleva factura ni cuenta en el IVA ni en las exportaciones."
+      break
     case "NO_SUJETA":
       vat = 0
       description = "Sin IVA español"

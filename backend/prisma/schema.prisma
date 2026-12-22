@@ -88,6 +88,7 @@ enum FiscalRegime {
   INTRACOMUNITARIA
   EXPORTACION
   NO_SUJETA // fuera del IVA español, p. ej. entradas de eventos en el extranjero
+  NO_APTO // venta personal (no es del negocio): sin factura, fuera del IVA y de las exportaciones
 }
 
 enum ExportDestination {

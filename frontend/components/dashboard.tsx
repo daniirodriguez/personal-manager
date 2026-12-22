@@ -21,7 +21,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
-import { BUSINESS_START_DATE, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
+import { BUSINESS_START_DATE, isPersonalSale, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
 import { downloadQuarterlyExport } from "@/lib/quarterly-export"
 import { downloadGestorZip } from "@/lib/gestor-export"
 import { InvoiceBatchDialog, pendingInvoiceSales } from "@/components/invoice-batch-dialog"
@@ -69,7 +69,10 @@ const CustomXAxisTick = ({ x, y, payload, data }: any) => {
 }
 
 export function Dashboard() {
-  const [products, setProducts] = useState<any[]>([])
+  // products: solo lo del negocio. Las ventas «No apto» (personales) no cuentan en el
+  // resumen, el IVA ni las exportaciones; sí en DAC7, porque las plataformas las informan igual.
+  const [allProducts, setAllProducts] = useState<any[]>([])
+  const products = useMemo(() => allProducts.filter((p) => !isPersonalSale(p)), [allProducts])
   const [loadError, setLoadError] = useState<string | null>(null)
   
   const thisYear = new Date().getFullYear()
@@ -114,13 +117,13 @@ export function Dashboard() {
   const loadProducts = () => {
     fetchProductList()
       .then((data) => {
-        setProducts(data)
+        setAllProducts(data)
         setLoadError(null)
       })
       .catch((err) => {
         console.error("Error al cargar dashboard:", err)
         setLoadError(describeFetchFailure(err))
-        setProducts([])
+        setAllProducts([])
       })
   }
 
@@ -684,7 +687,7 @@ export function Dashboard() {
       </div>
 
       {/* DAC7 por plataforma */}
-      <Dac7Panel products={products} />
+      <Dac7Panel products={allProducts} />
 
     </div>
   )

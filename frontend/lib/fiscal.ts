@@ -1,6 +1,9 @@
 // Fecha de alta como autónomo: las operaciones anteriores no entran en la revisión fiscal.
 export const BUSINESS_START_DATE = new Date(2026, 8, 28)
 
+/** Venta «No apto»: algo personal que no es del negocio (sin factura, fuera del IVA y de las exportaciones). */
+export const isPersonalSale = (product: { fiscalRegime?: string | null }) => product.fiscalRegime === "NO_APTO"
+
 export const SALE_STATUSES = ["VENDIDO", "PENDIENTE", "ENVIO"]
 
 export type PurchaseInvoiceStatus =

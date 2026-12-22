@@ -282,6 +282,11 @@ export class InvoicesService {
         `${label} no tiene régimen de venta: indícalo para emitir la factura.`,
       );
     }
+    if (regime === 'NO_APTO') {
+      throw new BadRequestException(
+        `${label} está marcada como «No apto» (venta personal, no es del negocio): no lleva factura.`,
+      );
+    }
     if (regime === 'INTRACOMUNITARIA' && type !== 'COMPLETA') {
       throw new BadRequestException(
         `${label}: una entrega intracomunitaria necesita factura completa con el NIF-IVA del comprador.`,

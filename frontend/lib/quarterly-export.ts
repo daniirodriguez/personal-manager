@@ -3,6 +3,7 @@ import { calculateSaleTax } from "./sale-tax"
 import {
   BUSINESS_START_DATE,
   SALE_STATUSES,
+  isPersonalSale,
   madridDateString,
   purchaseInvoiceStatus,
   quarterRange,
@@ -17,6 +18,7 @@ const SALE_REGIME_LABELS: Record<string, string> = {
   INTRACOMUNITARIA: "Intracomunitaria",
   EXPORTACION: "Exportación",
   NO_SUJETA: "No sujeta",
+  NO_APTO: "No apto (personal)",
 }
 
 const PURCHASE_REGIME_LABELS: Record<string, string> = {
@@ -59,8 +61,10 @@ function excelDate(value: string | null | undefined) {
 
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 
-export function quarterlyData(products: any[], year: number, quarter: number) {
+export function quarterlyData(allProducts: any[], year: number, quarter: number) {
   const { start, end } = quarterRange(year, quarter)
+  // Las ventas «No apto» son cosas personales: no son del negocio ni van al gestor.
+  const products = allProducts.filter((p) => !isPersonalSale(p))
   const inPeriod = (value?: string | null) => {
     if (!value) return false
     const date = new Date(value)
