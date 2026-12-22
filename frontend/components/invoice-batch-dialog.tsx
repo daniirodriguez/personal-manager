@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { BUSINESS_START_DATE, SALE_STATUSES, madridDateString, quarterRange } from "@/lib/fiscal"
+import { BUSINESS_START_DATE, SALE_STATUSES, madridDateString, quarterRange, saleAccrualDate } from "@/lib/fiscal"
 import {
   downloadInvoicesPdf,
   issueInvoiceBatch,
@@ -52,10 +52,13 @@ export function pendingInvoiceSales(products: any[], year: number, quarter: numb
       if (p.saleInvoices?.length || p.linkedInvoice) return false // ya facturada (propia o incluida en otra)
       if (p.fiscalRegime === "NO_APTO") return false // venta personal: sin factura
       if (String(p.sellPlatform || "").toLowerCase() === "efectivo") return false // en efectivo, la factura se hace fuera de la app
-      const date = new Date(p.accrualDate ?? p.sellDate)
+      // Devengo pendiente (entradas sin entregar ni cobrar): aún no toca facturar.
+      const accrual = saleAccrualDate(p)
+      if (!accrual) return false
+      const date = new Date(accrual)
       return date >= BUSINESS_START_DATE && date >= start && date < end
     })
-    .sort((a, b) => +new Date(a.accrualDate ?? a.sellDate) - +new Date(b.accrualDate ?? b.sellDate))
+    .sort((a, b) => +new Date(saleAccrualDate(a)!) - +new Date(saleAccrualDate(b)!))
 }
 
 export function InvoiceBatchDialog({

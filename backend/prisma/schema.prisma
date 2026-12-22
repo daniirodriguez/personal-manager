@@ -73,7 +73,19 @@ model Product {
   invoiceLinkId String?
   linkedInvoice SaleInvoice? @relation("LinkedProducts", fields: [invoiceLinkId], references: [id], onDelete: SetNull)
 
+  /// Factura de compra que aún no se tiene: pedida al vendedor o que no la emiten.
+  invoiceRequest     PurchaseInvoiceRequest?
+  invoiceRequestNote String?
+  /// Venta cuyo devengo aún no ha llegado (p. ej. entradas sin entregar ni cobrar):
+  /// no entra en ningún trimestre hasta que se ponga su fecha de devengo.
+  accrualPending     Boolean                 @default(false)
+
   @@index([invoiceLinkId])
+}
+
+enum PurchaseInvoiceRequest {
+  PEDIDA // pedida al vendedor, pendiente de recibir (o se emite más tarde, p. ej. una reserva)
+  NO_DISPONIBLE // el vendedor no la emite
 }
 
 enum PurchaseFiscalRegime {

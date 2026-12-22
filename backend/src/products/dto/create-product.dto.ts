@@ -8,12 +8,14 @@ import {
   IsInt,
   Min,
   Max,
+  MaxLength,
 } from 'class-validator';
 import {
   ProductStatus,
   FiscalRegime,
   ExportDestination,
   PurchaseFiscalRegime,
+  PurchaseInvoiceRequest,
 } from '@prisma/client';
 
 export class CreateProductDto {
@@ -122,6 +124,21 @@ export class CreateProductDto {
   @IsEnum(PurchaseFiscalRegime)
   @IsOptional()
   purchaseFiscalRegime?: PurchaseFiscalRegime | null;
+
+  // Factura de compra pendiente: pedida o que el vendedor no emite.
+  @IsEnum(PurchaseInvoiceRequest)
+  @IsOptional()
+  invoiceRequest?: PurchaseInvoiceRequest | null;
+
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  invoiceRequestNote?: string | null;
+
+  // Venta con devengo pendiente (entradas sin entregar ni cobrar).
+  @IsBoolean()
+  @IsOptional()
+  accrualPending?: boolean;
 
   @IsNumber()
   @Min(0)

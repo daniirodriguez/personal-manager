@@ -4,6 +4,7 @@ import {
   BUSINESS_START_DATE,
   SALE_STATUSES,
   isPersonalSale,
+  saleAccrualDate,
   madridDateString,
   purchaseInvoiceStatus,
   quarterRange,
@@ -44,6 +45,8 @@ const INVOICE_LABELS = {
   missing: "FALTA",
   "no-regime": "Falta el régimen de compra",
   "missing-proof": "Falta justificante de compra",
+  requested: "Pedida, pendiente de recibir",
+  unavailable: "El vendedor no la emite",
   "before-start": "Anterior al alta",
 } as const
 
@@ -71,9 +74,10 @@ export function quarterlyData(allProducts: any[], year: number, quarter: number)
     return date >= BUSINESS_START_DATE && date >= start && date < end
   }
 
+  // Cada venta entra en el trimestre de su devengo (o de su venta, si no hay fecha de devengo).
   const allSales = products
-    .filter((p) => SALE_STATUSES.includes(p.status) && p.sellPrice != null && inPeriod(p.sellDate))
-    .sort((a, b) => +new Date(a.sellDate) - +new Date(b.sellDate))
+    .filter((p) => SALE_STATUSES.includes(p.status) && p.sellPrice != null && inPeriod(saleAccrualDate(p)))
+    .sort((a, b) => +new Date(saleAccrualDate(a)!) - +new Date(saleAccrualDate(b)!))
   // Las ventas en efectivo van en un archivo aparte (el gestor las recibe por separado).
   const sales = allSales.filter((p) => !isCash(p))
   const cashSales = allSales.filter((p) => isCash(p))
@@ -204,7 +208,9 @@ export async function buildQuarterlyWorkbook(products: any[], year: number, quar
       base: tax?.isValid ? tax.netPrice : null,
       vat: tax?.isValid ? tax.vat : null,
       extra: Number(p.additionalPrice || 0),
-      invoice: invoice === "ok" && regime === "REBU" ? "Sí (justificante)" : INVOICE_LABELS[invoice],
+      invoice:
+        (invoice === "ok" && regime === "REBU" ? "Sí (justificante)" : INVOICE_LABELS[invoice]) +
+        (p.invoiceRequestNote && (invoice === "requested" || invoice === "unavailable") ? ` (${p.invoiceRequestNote})` : ""),
       paid: p.isPaid ? "Sí" : "No",
     })
     if (invoice === "missing" || invoice === "no-regime" || invoice === "missing-proof") {

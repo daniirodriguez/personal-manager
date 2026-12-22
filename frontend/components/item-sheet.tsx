@@ -75,6 +75,9 @@ export function ItemSheet({
     outboundShippingCost: "",
     fiscalRegime: "",
     exportDestination: "",
+    invoiceRequest: "",
+    invoiceRequestNote: "",
+    accrualPending: false,
   })
 
   // Declaramos los estados de la factura SOLO UNA VEZ aquí
@@ -136,6 +139,9 @@ export function ItemSheet({
         purchaseVatRate: item.purchaseVatRate != null ? String(item.purchaseVatRate) : "",
         fiscalRegime: item.fiscalRegime || "",
         exportDestination: item.exportDestination || "",
+        invoiceRequest: item.invoiceRequest || "",
+        invoiceRequestNote: item.invoiceRequestNote || "",
+        accrualPending: Boolean(item.accrualPending),
       })
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
@@ -173,6 +179,9 @@ export function ItemSheet({
         outboundShippingCost: "",
         fiscalRegime: "",
         exportDestination: "",
+        invoiceRequest: "",
+        invoiceRequestNote: "",
+        accrualPending: false,
       })
       setFacturaFile(null)
       setRemoveFactura(false)
@@ -405,12 +414,19 @@ export function ItemSheet({
         bodyData.accrualDate = formData.accrualDate
           ? new Date(formData.accrualDate).toISOString()
           : null
+        // Con fecha de devengo puesta, ya no está pendiente.
+        bodyData.accrualPending = formData.accrualPending && !formData.accrualDate
       } else {
         bodyData.sellPrice = null
         bodyData.sellPlatform = null
         bodyData.sellDate = null
         bodyData.accrualDate = null
       }
+
+      // Estado de una factura de compra que aún no se tiene. Con archivo, ya no aplica.
+      const hasPurchaseInvoice = Boolean(finalFacturaUrl)
+      bodyData.invoiceRequest = hasPurchaseInvoice ? null : formData.invoiceRequest || null
+      bodyData.invoiceRequestNote = hasPurchaseInvoice || !formData.invoiceRequest ? null : formData.invoiceRequestNote.trim() || null
 
       const res = await apiFetch(url, {
         method,
@@ -932,6 +948,33 @@ export function ItemSheet({
                   )
                 )}
               </div>
+
+              {/* Sin factura todavía: pedida (o se emite más tarde, como en una reserva) o que no la emiten */}
+              {!facturaFile && !linkedFactura && (!item?.facturaUrl || removeFactura) && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,14rem)_1fr]">
+                  <select
+                    disabled={isGuest}
+                    aria-label="Estado de la factura de compra"
+                    value={formData.invoiceRequest}
+                    onChange={(e) => setFormData({ ...formData, invoiceRequest: e.target.value })}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
+                  >
+                    <option value="">Sin factura</option>
+                    <option value="PEDIDA">Pedida, pendiente de recibir</option>
+                    <option value="NO_DISPONIBLE">El vendedor no la emite</option>
+                  </select>
+                  {formData.invoiceRequest && (
+                    <Input
+                      disabled={isGuest}
+                      value={formData.invoiceRequestNote}
+                      maxLength={300}
+                      onChange={(e) => setFormData({ ...formData, invoiceRequestNote: e.target.value })}
+                      placeholder={formData.invoiceRequest === "PEDIDA" ? "Ej.: pedida el 20/12 · reserva, se emite al enviarla en abril" : "Ej.: Riot no emite factura"}
+                      className="bg-background text-foreground disabled:opacity-60"
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
             {/* DEVOLUCIONES */}
@@ -1275,6 +1318,20 @@ export function ItemSheet({
                 <p className="text-xs text-muted-foreground mt-1">
                   Opcional. Si la dejas vacía, se utilizará la fecha de venta como alternativa en el cálculo de DAC7.
                 </p>
+                {!formData.accrualDate && (
+                  <label className="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      disabled={isGuest}
+                      checked={formData.accrualPending}
+                      onChange={(e) => setFormData({ ...formData, accrualPending: e.target.checked })}
+                      className="mt-0.5 size-4 accent-primary"
+                    />
+                    <span>
+                      <b className="font-medium text-foreground">Devengo pendiente</b>: aún sin entregar ni cobrar (por ejemplo, entradas). No cuenta en ningún trimestre ni pide factura hasta que pongas su fecha de devengo.
+                    </span>
+                  </label>
+                )}
               </div>
 
               {/* Resumen financiero en tiempo real */}

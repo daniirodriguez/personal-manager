@@ -41,7 +41,17 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   const purchaseItems: Item[] = purchases.map((p: any) => {
     const status = purchaseInvoiceStatus(p)
     const title = [dateEs(p.purchaseDate), p.supplier || "Proveedor sin indicar", p.name, p.size ? `talla ${p.size}` : ""].filter(Boolean).join(" · ")
-    const missing = status === "missing-proof" ? "falta justificante" : status === "before-start" ? "anterior al alta" : "falta factura"
+    const note = p.invoiceRequestNote ? ` (${p.invoiceRequestNote})` : ""
+    const missing =
+      status === "missing-proof"
+        ? "falta justificante"
+        : status === "requested"
+          ? `factura pedida${note}`
+          : status === "unavailable"
+            ? `el vendedor no la emite${note}`
+            : status === "before-start"
+              ? "anterior al alta"
+              : "falta factura"
     return { title, amount: p.purchasePrice != null ? money(Number(p.purchasePrice) + Number(p.additionalPrice || 0)) : undefined, path: invoicePath(p.facturaUrl), missing }
   })
 

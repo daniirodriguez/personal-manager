@@ -21,7 +21,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
-import { BUSINESS_START_DATE, isPersonalSale, quarterRange, purchaseInvoiceStatus } from "@/lib/fiscal"
+import { BUSINESS_START_DATE, isPersonalSale, quarterRange, purchaseInvoiceStatus, saleAccrualDate } from "@/lib/fiscal"
 import { downloadQuarterlyExport } from "@/lib/quarterly-export"
 import { downloadGestorZip } from "@/lib/gestor-export"
 import { InvoiceBatchDialog, pendingInvoiceSales } from "@/components/invoice-batch-dialog"
@@ -229,9 +229,10 @@ export function Dashboard() {
     return status === "missing" || status === "no-regime"
   })
 
+  // Cada venta cuenta en el trimestre de su devengo; con devengo pendiente, en ninguno.
   const ivaQuarterSales = products.filter((p) => {
-    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !p.sellDate) return false
-    const saleDate = new Date(p.sellDate)
+    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !saleAccrualDate(p)) return false
+    const saleDate = new Date(saleAccrualDate(p))
     // Solo operaciones desde el alta como autónomo y dentro del trimestre seleccionado.
     return saleDate >= BUSINESS_START_DATE && saleDate >= ivaStart && saleDate < ivaEnd
   })
@@ -242,8 +243,11 @@ export function Dashboard() {
   // Revisión necesaria: operaciones desde el alta que siguen sin régimen fiscal indicado.
   // Los registros anteriores al 28/09/2026 se consideran anteriores al inicio de actividad.
   // Las compras en devolución no cuentan: se van a recuperar y no hay nada que corregir.
+  // Las de factura pedida tampoco: el régimen se sabrá cuando llegue la factura.
   const purchasesNeedsReview = products.filter((p) => {
     if (!p.purchaseDate || p.purchaseFiscalRegime || p.status === "DEVOLUCION") return false
+    // Ni las que el vendedor no factura: sin factura no hay IVA que deducir ni nada más que decidir.
+    if (p.invoiceRequest === "PEDIDA" || p.invoiceRequest === "NO_DISPONIBLE") return false
     return new Date(p.purchaseDate) >= BUSINESS_START_DATE
   })
   // Las ventas en efectivo no cuentan: en la ficha no se les puede elegir régimen,
@@ -252,6 +256,8 @@ export function Dashboard() {
     if (!p.sellDate || p.sellPrice == null || p.fiscalRegime) return false
     if (String(p.sellPlatform || "").toLowerCase() === "efectivo") return false
     if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status)) return false
+    // Con devengo pendiente (entradas sin entregar ni cobrar), se revisará cuando llegue.
+    if (!saleAccrualDate(p)) return false
     return new Date(p.sellDate) >= BUSINESS_START_DATE
   })
   const reviewCount = purchasesNeedsReview.length + salesNeedsReview.length
@@ -268,8 +274,8 @@ export function Dashboard() {
   // con pagos anteriores. Como el ERP no registra esos pagos, mostramos el 20% orientativo
   // antes de descontarlos, hasta el final del trimestre seleccionado.
   const yearToQuarterSales = products.filter((p) => {
-    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !p.sellDate) return false
-    const saleDate = new Date(p.sellDate)
+    if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status) || p.sellPrice == null || !saleAccrualDate(p)) return false
+    const saleDate = new Date(saleAccrualDate(p))
     return saleDate >= BUSINESS_START_DATE && saleDate >= new Date(fiscalYear, 0, 1) && saleDate < ivaEnd
   })
   const beneficioAcumuladoPeriodo = yearToQuarterSales.reduce((sum, p) =>

@@ -6,17 +6,31 @@ export const isPersonalSale = (product: { fiscalRegime?: string | null }) => pro
 
 export const SALE_STATUSES = ["VENDIDO", "PENDIENTE", "ENVIO"]
 
+/**
+ * Fecha con la que una venta entra en su trimestre: la de devengo o, si no hay,
+ * la de venta. Con «devengo pendiente» (entradas aún sin entregar ni cobrar) y
+ * sin fecha de devengo no entra en ninguno: devuelve null.
+ */
+export function saleAccrualDate(product: { sellDate?: string | null; accrualDate?: string | null; accrualPending?: boolean | null }) {
+  if (product.accrualDate) return product.accrualDate
+  if (product.accrualPending) return null
+  return product.sellDate ?? null
+}
+
 export type PurchaseInvoiceStatus =
   | "ok" // tiene factura
   | "missing" // necesita factura y no la tiene
   | "no-regime" // falta el régimen de compra: no se sabe si necesita factura
   | "missing-proof" // REBU sin justificante de compra (no necesita factura)
+  | "requested" // factura pedida al vendedor, pendiente de recibir
+  | "unavailable" // el vendedor no emite factura
   | "before-start" // compra anterior al alta
 
 interface InvoiceCheckProduct {
   purchaseDate?: string | null
   purchaseFiscalRegime?: string | null
   facturaUrl?: string | null
+  invoiceRequest?: string | null
 }
 
 // Todas las compras necesitan factura salvo las de REBU, que necesitan un
@@ -24,8 +38,12 @@ interface InvoiceCheckProduct {
 export function purchaseInvoiceStatus(product: InvoiceCheckProduct): PurchaseInvoiceStatus {
   if (!product.purchaseDate || new Date(product.purchaseDate) < BUSINESS_START_DATE) return "before-start"
   if (product.facturaUrl) return "ok"
-  // REBU y «No apto» no deducen IVA: basta un justificante de la compra.
-  if (product.purchaseFiscalRegime === "REBU" || product.purchaseFiscalRegime === "NO_APTO") return "missing-proof"
+  // «No apto»: el IVA no se deduce y no hace falta ningún documento.
+  if (product.purchaseFiscalRegime === "NO_APTO") return "ok"
+  if (product.invoiceRequest === "PEDIDA") return "requested"
+  if (product.invoiceRequest === "NO_DISPONIBLE") return "unavailable"
+  // REBU no deduce IVA: basta un justificante de la compra.
+  if (product.purchaseFiscalRegime === "REBU") return "missing-proof"
   if (!product.purchaseFiscalRegime) return "no-regime"
   return "missing"
 }
