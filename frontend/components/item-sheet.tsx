@@ -226,7 +226,8 @@ export function ItemSheet({
   const canIssueInvoice =
     !isGuest && isEditing && !saleInvoice &&
     ["ENVIO", "PENDIENTE", "VENDIDO"].includes(item?.status) && Number(item?.sellPrice) > 0 &&
-    item?.fiscalRegime !== "NO_APTO" // venta personal: no lleva factura
+    item?.fiscalRegime !== "NO_APTO" && // venta personal: no lleva factura
+    String(item?.sellPlatform || "").toLowerCase() !== "efectivo" // en efectivo, la factura se hace fuera de la app
 
   const returnTrackingEnabled =
   formData.returnEligible && formData.status !== "VENDIDO"

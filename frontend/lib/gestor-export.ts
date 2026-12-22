@@ -63,7 +63,10 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   const sellPdf = await buildMergedPdf(`Facturas de venta · ${quarter}T ${year}`, saleItems, downloadFile, onProgress, "Uniendo facturas de venta")
 
   // Ventas del trimestre que aún no tienen ninguna factura.
-  const salesWithoutInvoice = sales.filter((p: any) => !(p.saleInvoices?.length > 0))
+  // Las de efectivo no se listan: su factura se hace fuera de la app.
+  const salesWithoutInvoice = sales.filter(
+    (p: any) => !(p.saleInvoices?.length > 0) && String(p.sellPlatform || "").toLowerCase() !== "efectivo",
+  )
 
   onProgress("Creando el ZIP…")
   const lines = [

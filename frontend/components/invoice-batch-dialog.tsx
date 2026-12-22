@@ -51,6 +51,7 @@ export function pendingInvoiceSales(products: any[], year: number, quarter: numb
       if (!SALE_STATUSES.includes(p.status) || !(Number(p.sellPrice) > 0) || !p.sellDate) return false
       if (p.saleInvoices?.length) return false
       if (p.fiscalRegime === "NO_APTO") return false // venta personal: sin factura
+      if (String(p.sellPlatform || "").toLowerCase() === "efectivo") return false // en efectivo, la factura se hace fuera de la app
       const date = new Date(p.accrualDate ?? p.sellDate)
       return date >= BUSINESS_START_DATE && date >= start && date < end
     })
