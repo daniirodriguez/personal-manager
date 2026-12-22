@@ -246,8 +246,11 @@ export function Dashboard() {
     if (!p.purchaseDate || p.purchaseFiscalRegime || p.status === "DEVOLUCION") return false
     return new Date(p.purchaseDate) >= BUSINESS_START_DATE
   })
+  // Las ventas en efectivo no cuentan: en la ficha no se les puede elegir régimen,
+  // así que no hay nada que corregir desde la app.
   const salesNeedsReview = products.filter((p) => {
     if (!p.sellDate || p.sellPrice == null || p.fiscalRegime) return false
+    if (String(p.sellPlatform || "").toLowerCase() === "efectivo") return false
     if (!["VENDIDO", "PENDIENTE", "ENVIO"].includes(p.status)) return false
     return new Date(p.sellDate) >= BUSINESS_START_DATE
   })
