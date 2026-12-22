@@ -60,6 +60,13 @@ describe('InvoicesService', () => {
             return Promise.resolve(products[where.id]);
           },
         ),
+        count: jest.fn(({ where }: { where: { invoiceLinkId: string } }) =>
+          Promise.resolve(
+            Object.values(products).filter(
+              (p) => p.invoiceLinkId === where.invoiceLinkId,
+            ).length,
+          ),
+        ),
       },
       invoiceSeries: {
         update: jest.fn(
@@ -169,6 +176,44 @@ describe('InvoicesService', () => {
       vatRate: 0,
       baseAmount: 50,
       vatAmount: 0,
+    });
+  });
+
+  describe('artículos incluidos en otra factura', () => {
+    it('incluye otro artículo vendido y le pone el régimen de la factura', async () => {
+      products.b = product('b', { fiscalRegime: null });
+      const invoice = await service.issue({
+        productId: 'a',
+        type: 'SIMPLIFICADA',
+      });
+      await service.linkProduct(invoice.id as string, 'b');
+      expect(products.b).toMatchObject({
+        invoiceLinkId: invoice.id,
+        fiscalRegime: 'REBU',
+      });
+      // Ya no se le puede hacer una factura propia.
+      await expect(
+        service.issue({ productId: 'b', type: 'SIMPLIFICADA' }),
+      ).rejects.toThrow(/incluida en la factura/);
+    });
+
+    it('no incluye el artículo principal, uno no vendido ni uno con factura propia', async () => {
+      const invoice = await service.issue({
+        productId: 'a',
+        type: 'SIMPLIFICADA',
+      });
+      await expect(
+        service.linkProduct(invoice.id as string, 'a'),
+      ).rejects.toThrow(/principal/);
+      products.c = product('c', { status: 'DISPONIBLE' });
+      await expect(
+        service.linkProduct(invoice.id as string, 'c'),
+      ).rejects.toThrow(/no está vendido/);
+      products.d = product('d');
+      await service.issue({ productId: 'd', type: 'SIMPLIFICADA' });
+      await expect(
+        service.linkProduct(invoice.id as string, 'd'),
+      ).rejects.toThrow(/propia factura/);
     });
   });
 

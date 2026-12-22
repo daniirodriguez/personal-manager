@@ -356,15 +356,37 @@ export async function deleteInvoice(id: string): Promise<string> {
     pdfPath: string | null
     numberReused: boolean
     lastNumber: string | null
+    unlinked?: number
   }
   let note = result.numberReused
     ? `La factura ${result.fullNumber} se ha borrado. La siguiente que emitas usará ese mismo número.`
     : `La factura ${result.fullNumber} se ha borrado. Como no era la última de la serie (la última es ${result.lastNumber}), queda un hueco en la numeración.`
+  if (result.unlinked) note += `\n${result.unlinked} artículo(s) que estaban incluidos en ella se han desvinculado.`
   if (result.pdfPath) {
     const { data, error } = await supabase.storage.from(BUCKET).remove([result.pdfPath])
     if (error || !data?.length) note += "\nSu PDF no se ha podido borrar del almacén."
   }
   return note
+}
+
+export type SaleInvoiceWithLinks = SaleInvoice & { linkedProducts: { id: string; name: string }[] }
+
+/** Todas las facturas de venta, con los artículos incluidos en cada una. */
+export async function fetchSaleInvoices(): Promise<SaleInvoiceWithLinks[]> {
+  const res = await apiFetch("/invoices")
+  if (!res.ok) throw await apiError(res)
+  return (await res.json()) as SaleInvoiceWithLinks[]
+}
+
+/** Incluye otro artículo de la misma venta en una factura existente. */
+export function linkProductToInvoice(invoiceId: string, productId: string) {
+  return postJson<{ linked: boolean; fullNumber: string }>(`/invoices/${invoiceId}/link`, { productId })
+}
+
+/** Saca un artículo de la factura en la que estaba incluido. */
+export async function unlinkProductFromInvoice(productId: string) {
+  const res = await apiFetch(`/invoices/link/${productId}`, { method: "DELETE" })
+  if (!res.ok) throw await apiError(res)
 }
 
 /** Abre el PDF guardado de una factura (enlace temporal de 10 minutos). */

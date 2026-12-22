@@ -67,7 +67,13 @@ model Product {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  saleInvoices SaleInvoice[]
+  saleInvoices SaleInvoice[] @relation("InvoiceProduct")
+
+  /// Incluido en la factura de otra venta (varios artículos vendidos juntos en una sola factura).
+  invoiceLinkId String?
+  linkedInvoice SaleInvoice? @relation("LinkedProducts", fields: [invoiceLinkId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceLinkId])
 }
 
 enum PurchaseFiscalRegime {
@@ -136,7 +142,9 @@ model SaleInvoice {
   operationDate DateTime    @db.Date
 
   productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product   Product @relation("InvoiceProduct", fields: [productId], references: [id], onDelete: Restrict)
+  /// Otros artículos de la misma venta incluidos en esta factura.
+  linkedProducts Product[] @relation("LinkedProducts")
 
   // Copia de la venta en el momento de emitir
   description       String

@@ -142,7 +142,7 @@ export async function buildQuarterlyWorkbook(products: any[], year: number, quar
     salesSheet.addRow({
       sellDate: excelDate(p.sellDate),
       accrualDate: excelDate(p.accrualDate),
-      invoice: p.saleInvoices?.[0]?.fullNumber ?? "",
+      invoice: p.saleInvoices?.[0]?.fullNumber ?? p.linkedInvoice?.fullNumber ?? "",
       sku: p.sku,
       name: p.name,
       size: p.size,

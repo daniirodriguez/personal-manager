@@ -118,6 +118,13 @@ export class IssueBatchDto {
   items: BatchItemDto[];
 }
 
+export class LinkProductDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  productId: string;
+}
+
 export class SetPdfDto {
   @IsString()
   @IsNotEmpty()

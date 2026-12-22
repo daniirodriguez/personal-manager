@@ -66,7 +66,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   // Ventas del trimestre que aún no tienen ninguna factura.
   // Las de efectivo no se listan: su factura se hace fuera de la app.
   const salesWithoutInvoice = sales.filter(
-    (p: any) => !(p.saleInvoices?.length > 0) && String(p.sellPlatform || "").toLowerCase() !== "efectivo",
+    (p: any) => !(p.saleInvoices?.length > 0) && !p.linkedInvoice && String(p.sellPlatform || "").toLowerCase() !== "efectivo",
   )
 
   onProgress("Creando el ZIP…")

@@ -119,7 +119,10 @@ export class ProductsService {
   // datos del comprador no salen de /invoices (solo administrador).
   findAll() {
     return this.prisma.product.findMany({
-      include: { saleInvoices: { select: INVOICE_SUMMARY } },
+      include: {
+        saleInvoices: { select: INVOICE_SUMMARY },
+        linkedInvoice: { select: INVOICE_SUMMARY },
+      },
     });
   }
 
@@ -232,6 +235,15 @@ export class ProductsService {
         `Este producto tiene la factura ${invoice.fullNumber} emitida y no se puede borrar.`,
       );
     }
+    const linked = await this.prisma.product.findUnique({
+      where: { id },
+      select: { linkedInvoice: { select: { fullNumber: true } } },
+    });
+    if (linked?.linkedInvoice) {
+      throw new ConflictException(
+        `Este producto está incluido en la factura ${linked.linkedInvoice.fullNumber}: desvincúlalo antes de borrarlo.`,
+      );
+    }
     return this.prisma.product.delete({ where: { id } });
   }
 
@@ -246,10 +258,18 @@ export class ProductsService {
     current: Product,
     dto: UpdateProductDto,
   ) {
-    const invoice = await this.prisma.saleInvoice.findFirst({
-      where: { productId: id },
-      select: { fullNumber: true },
-    });
+    // Su propia factura o la factura en la que está incluido.
+    const invoice =
+      (await this.prisma.saleInvoice.findFirst({
+        where: { productId: id },
+        select: { fullNumber: true },
+      })) ??
+      (current.invoiceLinkId
+        ? await this.prisma.saleInvoice.findUnique({
+            where: { id: current.invoiceLinkId },
+            select: { fullNumber: true },
+          })
+        : null);
     if (!invoice) return;
 
     const changes: string[] = [];

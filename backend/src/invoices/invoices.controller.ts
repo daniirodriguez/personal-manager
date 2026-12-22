@@ -11,6 +11,7 @@ import { AdminOnly } from '../auth/admin-only.decorator';
 import {
   IssueBatchDto,
   IssueInvoiceDto,
+  LinkProductDto,
   RegisterManualDto,
   SetPdfDto,
 } from './dto/issue-invoice.dto';
@@ -56,6 +57,18 @@ export class InvoicesController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.invoices.remove(id);
+  }
+
+  /** Incluye otro artículo de la misma venta en esta factura. */
+  @Post(':id/link')
+  link(@Param('id') id: string, @Body() dto: LinkProductDto) {
+    return this.invoices.linkProduct(id, dto.productId);
+  }
+
+  /** Saca un artículo de la factura en la que estaba incluido. */
+  @Delete('link/:productId')
+  unlink(@Param('productId') productId: string) {
+    return this.invoices.unlinkProduct(productId);
   }
 
   @Patch(':id/pdf')

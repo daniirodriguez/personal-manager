@@ -11,7 +11,8 @@ import { apiFetch, describeApiError } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl, removeInvoiceFileIfUnused } from "@/lib/invoices"
 import { LinkInvoiceDialog, type LinkedInvoice } from "@/components/link-invoice-dialog"
-import { deleteInvoice, openInvoicePdf, uploadInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
+import { deleteInvoice, linkProductToInvoice, openInvoicePdf, unlinkProductFromInvoice, uploadInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
+import { LinkSaleInvoiceDialog } from "@/components/link-sale-invoice-dialog"
 import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
 import { ChevronDown, Link2, Minus, Plus, Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
@@ -83,6 +84,9 @@ export function ItemSheet({
   // Factura ya subida en otro producto que se reutiliza (mismo pedido con varios artículos).
   const [linkedFactura, setLinkedFactura] = useState<LinkedInvoice | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
+  // Venta incluida en la factura de otro artículo (undefined: la que trae el producto).
+  const [linkedSaleOverride, setLinkedSaleOverride] = useState<InvoiceSummary | null | undefined>(undefined)
+  const [saleLinkOpen, setSaleLinkOpen] = useState(false)
   const facturaInputRef = useRef<HTMLInputElement>(null)
   const salePdfInputRef = useRef<HTMLInputElement>(null)
   // Factura de venta emitida desde esta ficha (hasta que se recargue la lista).
@@ -137,6 +141,7 @@ export function ItemSheet({
       setFacturaFile(null) 
       setRemoveFactura(false)
       setLinkedFactura(null)
+      setLinkedSaleOverride(undefined)
       setIssuedInvoice(null)
       setInvoiceDialogOpen(false)
       setInvoiceDeleted(false)
@@ -172,6 +177,7 @@ export function ItemSheet({
       setFacturaFile(null)
       setRemoveFactura(false)
       setLinkedFactura(null)
+      setLinkedSaleOverride(undefined)
     }
   }, [item, open])
 
@@ -222,9 +228,44 @@ export function ItemSheet({
       notify(`No se ha sustituido el PDF.\n${err instanceof Error ? err.message : ""}`, "error")
     }
   }
-  const saleLocked = isGuest || Boolean(saleInvoice)
+  // Factura de otro artículo en la que está incluida esta venta (varios artículos, una factura).
+  const linkedSaleInvoice: InvoiceSummary | null =
+    linkedSaleOverride !== undefined ? linkedSaleOverride : (item?.linkedInvoice ?? null)
+
+  const handleLinkSaleInvoice = async (invoice: { id: string; fullNumber: string; type: InvoiceSummary["type"]; pdfPath: string | null }) => {
+    setSaleLinkOpen(false)
+    try {
+      await linkProductToInvoice(invoice.id, item.id)
+      setLinkedSaleOverride({ id: invoice.id, fullNumber: invoice.fullNumber, type: invoice.type, pdfPath: invoice.pdfPath })
+      notify(`Incluida en la factura ${invoice.fullNumber}.`, "success")
+      if (onSaved) onSaved()
+    } catch (err) {
+      notify(`No se ha podido incluir en la factura.\n${err instanceof Error ? err.message : ""}`, "error")
+    }
+  }
+  const handleUnlinkSaleInvoice = async () => {
+    if (!linkedSaleInvoice) return
+    if (
+      !(await confirmAction({
+        title: `Sacar de ${linkedSaleInvoice.fullNumber}`,
+        message: `Esta venta dejará de estar incluida en la factura ${linkedSaleInvoice.fullNumber}. La factura no cambia.`,
+        confirmLabel: "Sacar",
+      }))
+    )
+      return
+    try {
+      await unlinkProductFromInvoice(item.id)
+      setLinkedSaleOverride(null)
+      notify("Venta sacada de la factura.", "success")
+      if (onSaved) onSaved()
+    } catch (err) {
+      notify(`No se ha podido sacar de la factura.\n${err instanceof Error ? err.message : ""}`, "error")
+    }
+  }
+
+  const saleLocked = isGuest || Boolean(saleInvoice) || Boolean(linkedSaleInvoice)
   const canIssueInvoice =
-    !isGuest && isEditing && !saleInvoice &&
+    !isGuest && isEditing && !saleInvoice && !linkedSaleInvoice &&
     ["ENVIO", "PENDIENTE", "VENDIDO"].includes(item?.status) && Number(item?.sellPrice) > 0 &&
     item?.fiscalRegime !== "NO_APTO" && // venta personal: no lleva factura
     String(item?.sellPlatform || "").toLowerCase() !== "efectivo" // en efectivo, la factura se hace fuera de la app
@@ -355,7 +396,7 @@ export function ItemSheet({
 
       // Con factura emitida, el régimen es el de la factura: no se envía para no
       // pisarlo (en efectivo la ficha lo dejaría vacío).
-      if (saleInvoice) delete bodyData.fiscalRegime
+      if (saleInvoice || linkedSaleInvoice) delete bodyData.fiscalRegime
 
       if (showSellFields) {
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
@@ -1026,6 +1067,27 @@ export function ItemSheet({
             </summary>
 
               {/* Factura de venta */}
+              {linkedSaleInvoice && !saleInvoice && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+                  <div className="text-sm">
+                    <span className="font-medium">Incluida en la factura {linkedSaleInvoice.fullNumber}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      Va en la misma factura que otro artículo: la venta no se puede deshacer ni cambiar de precio, fecha o régimen.
+                    </span>
+                  </div>
+                  {!isGuest && (
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={() => openInvoicePdf(linkedSaleInvoice)}>
+                        Ver factura
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" onClick={handleUnlinkSaleInvoice}>
+                        Sacar de la factura
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {(saleInvoice || canIssueInvoice) && (
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
                   <div className="text-sm">
@@ -1071,9 +1133,14 @@ export function ItemSheet({
                       </div>
                     )
                   ) : (
-                    <Button type="button" size="sm" onClick={() => setInvoiceDialogOpen(true)}>
-                      Emitir factura
-                    </Button>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setSaleLinkOpen(true)} title="Va en la misma factura que otro artículo vendido junto a este">
+                        Incluir en factura
+                      </Button>
+                      <Button type="button" size="sm" onClick={() => setInvoiceDialogOpen(true)}>
+                        Emitir factura
+                      </Button>
+                    </div>
                   )}
                 </div>
               )}
@@ -1403,7 +1470,15 @@ export function ItemSheet({
           </div>
         </form>
         {/* Dentro de la ficha: así queda por encima de ella y se puede usar (la ficha es modal). */}
-        {linkOpen && (
+        {saleLinkOpen && item && (
+        <LinkSaleInvoiceDialog
+          sellDate={item.accrualDate ?? item.sellDate}
+          sellPlatform={item.sellPlatform}
+          onClose={() => setSaleLinkOpen(false)}
+          onPick={(invoice) => void handleLinkSaleInvoice(invoice)}
+        />
+      )}
+      {linkOpen && (
         <LinkInvoiceDialog
           productId={item?.id}
           supplier={formData.supplier}

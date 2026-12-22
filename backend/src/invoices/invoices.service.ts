@@ -102,7 +102,75 @@ export class InvoicesService {
   list() {
     return this.prisma.saleInvoice.findMany({
       orderBy: [{ series: 'asc' }, { number: 'asc' }],
+      include: { linkedProducts: { select: { id: true, name: true } } },
     });
+  }
+
+  /**
+   * Incluye otro artículo de la misma venta en una factura ya emitida o
+   * registrada (por ejemplo, dos consolas vendidas juntas en una sola factura).
+   * El artículo toma el régimen de la factura y queda protegido como facturado.
+   */
+  async linkProduct(invoiceId: string, productId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.saleInvoice.findUnique({
+        where: { id: invoiceId },
+      });
+      if (!invoice) throw new NotFoundException('La factura no existe.');
+      const product = await this.lockProduct(tx, productId);
+      const label = `«${product.name}»`;
+      if (invoice.productId === product.id) {
+        throw new BadRequestException(
+          `${label} ya es el artículo principal de ${invoice.fullNumber}.`,
+        );
+      }
+      if (!(SOLD_STATUSES as readonly string[]).includes(product.status)) {
+        throw new BadRequestException(`${label} no está vendido.`);
+      }
+      if (product.fiscalRegime === 'NO_APTO') {
+        throw new BadRequestException(
+          `${label} está marcada como «No apto» (venta personal): no lleva factura.`,
+        );
+      }
+      const own = await tx.saleInvoice.findFirst({
+        where: { productId: product.id },
+        select: { fullNumber: true },
+      });
+      if (own) {
+        throw new ConflictException(
+          `${label} ya tiene su propia factura ${own.fullNumber}.`,
+        );
+      }
+      if (product.invoiceLinkId && product.invoiceLinkId !== invoice.id) {
+        throw new ConflictException(
+          `${label} ya está incluida en otra factura: desvincúlala primero.`,
+        );
+      }
+      await tx.product.update({
+        where: { id: product.id },
+        data: {
+          invoiceLinkId: invoice.id,
+          fiscalRegime: invoice.fiscalRegime,
+          exportDestination: invoice.exportDestination,
+        },
+      });
+      return { linked: true, fullNumber: invoice.fullNumber };
+    });
+  }
+
+  /** Saca un artículo de la factura en la que estaba incluido. */
+  async unlinkProduct(productId: string) {
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: { invoiceLinkId: true },
+    });
+    if (!product) throw new NotFoundException('El producto no existe.');
+    if (!product.invoiceLinkId) return { unlinked: false };
+    await this.prisma.product.update({
+      where: { id: productId },
+      data: { invoiceLinkId: null },
+    });
+    return { unlinked: true };
   }
 
   async findOne(id: string) {
@@ -216,6 +284,10 @@ export class InvoicesService {
     return this.prisma.$transaction(async (tx) => {
       const invoice = await tx.saleInvoice.findUnique({ where: { id } });
       if (!invoice) throw new NotFoundException('La factura no existe.');
+      // Los artículos incluidos en ella se desvinculan solos (ON DELETE SET NULL).
+      const unlinked = await tx.product.count({
+        where: { invoiceLinkId: id },
+      });
       const [series] = await tx.$queryRaw<{ lastNumber: number }[]>`
         SELECT "lastNumber" FROM "InvoiceSeries"
         WHERE series = ${invoice.series} FOR UPDATE`;
@@ -231,6 +303,7 @@ export class InvoicesService {
         fullNumber: invoice.fullNumber,
         pdfPath: invoice.pdfPath,
         numberReused: wasLast,
+        unlinked,
         lastNumber: wasLast
           ? null
           : formatInvoiceNumber(invoice.series, series?.lastNumber ?? 0),
@@ -273,6 +346,15 @@ export class InvoicesService {
     if (existing) {
       throw new ConflictException(
         `${label} ya tiene la factura ${existing.fullNumber}.`,
+      );
+    }
+    if (product.invoiceLinkId) {
+      const linked = await tx.saleInvoice.findUnique({
+        where: { id: product.invoiceLinkId },
+        select: { fullNumber: true },
+      });
+      throw new ConflictException(
+        `${label} ya está incluida en la factura ${linked?.fullNumber ?? ''}: desvincúlala si quieres hacerle una propia.`,
       );
     }
 
