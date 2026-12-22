@@ -352,6 +352,10 @@ export function ItemSheet({
             : null,
       }
 
+      // Con factura emitida, el régimen es el de la factura: no se envía para no
+      // pisarlo (en efectivo la ficha lo dejaría vacío).
+      if (saleInvoice) delete bodyData.fiscalRegime
+
       if (showSellFields) {
         bodyData.sellPrice = formData.sellPrice ? parseFloat(formData.sellPrice) : null
         bodyData.sellPlatform = formData.paymentMethod === "EFECTIVO" ? "Efectivo" : (formData.sellPlatform || null)

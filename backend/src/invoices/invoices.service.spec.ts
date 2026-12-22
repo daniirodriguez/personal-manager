@@ -54,6 +54,12 @@ describe('InvoicesService', () => {
         findUniqueOrThrow: jest.fn(({ where }: { where: { id: string } }) =>
           Promise.resolve(products[where.id]),
         ),
+        update: jest.fn(
+          ({ where, data }: { where: { id: string }; data: object }) => {
+            products[where.id] = { ...products[where.id], ...data };
+            return Promise.resolve(products[where.id]);
+          },
+        ),
       },
       invoiceSeries: {
         update: jest.fn(
@@ -164,6 +170,16 @@ describe('InvoicesService', () => {
       baseAmount: 50,
       vatAmount: 0,
     });
+  });
+
+  it('la venta se queda con el régimen de su factura', async () => {
+    products.a = product('a', { fiscalRegime: null });
+    await service.issue({
+      productId: 'a',
+      type: 'SIMPLIFICADA',
+      fiscalRegime: 'GENERAL_21',
+    });
+    expect(products.a.fiscalRegime).toBe('GENERAL_21');
   });
 
   it('no factura una venta «No apto» (personal)', async () => {

@@ -331,7 +331,7 @@ export class InvoicesService {
     const isCash = product.sellPlatform?.trim().toLowerCase() === 'efectivo';
     const today = madridCalendarDate(new Date());
 
-    return tx.saleInvoice.create({
+    const invoice = await tx.saleInvoice.create({
       data: {
         series,
         number,
@@ -362,5 +362,12 @@ export class InvoicesService {
         issuerAddress: issuer.address,
       },
     });
+    // La venta pasa a tener el régimen de su factura (el documento oficial), para
+    // que el IVA, el Excel y «Ventas por revisar» cuadren con lo facturado.
+    await tx.product.update({
+      where: { id: product.id },
+      data: { fiscalRegime: regime, exportDestination },
+    });
+    return invoice;
   }
 }
