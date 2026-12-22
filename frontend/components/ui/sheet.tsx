@@ -66,6 +66,12 @@ function SheetContent({
           className
         )}
         {...props}
+        // Pulsar en un aviso flotante (que va fuera de la ficha) no debe cerrarla.
+        onInteractOutside={(event) => {
+          const target = event.target as Element | null
+          if (target?.closest?.("[data-feedback-toasts]")) event.preventDefault()
+          props.onInteractOutside?.(event)
+        }}
       >
         {children}
         {showCloseButton && (

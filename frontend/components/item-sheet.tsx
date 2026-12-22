@@ -9,10 +9,11 @@ import { StatusBadge } from "@/components/status-badge"
 import { supabase } from "@/lib/supabase"
 import { apiFetch, describeApiError } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
-import { invoiceViewUrl, removeInvoiceFile } from "@/lib/invoices"
+import { invoiceViewUrl, removeInvoiceFileIfUnused } from "@/lib/invoices"
+import { LinkInvoiceDialog, type LinkedInvoice } from "@/components/link-invoice-dialog"
 import { deleteInvoice, openInvoicePdf, uploadInvoicePdf, type InvoiceSummary } from "@/lib/sale-invoices"
 import { SaleInvoiceDialog } from "@/components/sale-invoice-dialog"
-import { ChevronDown, Minus, Plus, Upload } from "lucide-react"
+import { ChevronDown, Link2, Minus, Plus, Upload } from "lucide-react"
 import { calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
 import { notify, confirmAction } from "@/components/feedback"
@@ -79,6 +80,9 @@ export function ItemSheet({
   const [facturaFile, setFacturaFile] = useState<File | null>(null)
   // Factura guardada marcada para quitar; se aplica al guardar.
   const [removeFactura, setRemoveFactura] = useState(false)
+  // Factura ya subida en otro producto que se reutiliza (mismo pedido con varios artículos).
+  const [linkedFactura, setLinkedFactura] = useState<LinkedInvoice | null>(null)
+  const [linkOpen, setLinkOpen] = useState(false)
   const facturaInputRef = useRef<HTMLInputElement>(null)
   const salePdfInputRef = useRef<HTMLInputElement>(null)
   // Factura de venta emitida desde esta ficha (hasta que se recargue la lista).
@@ -132,6 +136,7 @@ export function ItemSheet({
       // Limpiamos el archivo al editar otro producto
       setFacturaFile(null) 
       setRemoveFactura(false)
+      setLinkedFactura(null)
       setIssuedInvoice(null)
       setInvoiceDialogOpen(false)
       setInvoiceDeleted(false)
@@ -166,6 +171,7 @@ export function ItemSheet({
       })
       setFacturaFile(null)
       setRemoveFactura(false)
+      setLinkedFactura(null)
     }
   }, [item, open])
 
@@ -273,6 +279,7 @@ export function ItemSheet({
       // 1. SUBIDA A SUPABASE (Si has seleccionado un archivo)
       const previousFacturaUrl: string | null = item?.facturaUrl || null
       let finalFacturaUrl = removeFactura ? null : previousFacturaUrl
+      if (linkedFactura) finalFacturaUrl = linkedFactura.path
 
       // Se guarda solo la ruta dentro del bucket: el archivo se abre con un
       // enlace temporal, así el bucket puede ser privado.
@@ -364,25 +371,17 @@ export function ItemSheet({
         body: JSON.stringify(bodyData),
       })
 
-      // Copias idénticas: cada una con su propio archivo de factura, para que
-      // quitar o cambiar la factura de una no afecte a las demás.
+      // Copias idénticas: todas comparten el mismo archivo de factura. Quitarla o
+      // cambiarla en una no la borra mientras otra ficha la siga usando.
       const copies = !isEditing && res.ok ? Math.min(Math.max(quantity, 1), MAX_COPIES) - 1 : 0
       let created = 1
       for (let i = 0; i < copies; i++) {
-        let copyFactura: string | null = null
-        if (facturaFile) {
-          copyFactura = await uploadFactura(facturaFile)
-          if (!copyFactura) break
-        }
         const copyRes = await apiFetch("/products", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...bodyData, facturaUrl: copyFactura }),
+          body: JSON.stringify(bodyData),
         })
-        if (!copyRes.ok) {
-          if (copyFactura) await removeInvoiceFile(copyFactura)
-          break
-        }
+        if (!copyRes.ok) break
         created++
       }
       if (copies > 0) {
@@ -393,9 +392,10 @@ export function ItemSheet({
       if (res.ok) {
         // La factura anterior ya no está enlazada (se quitó o se sustituyó):
         // se borra el archivo para no dejarlo huérfano en el almacén.
+        // Si otra ficha sigue usando ese archivo, no se borra.
         if (previousFacturaUrl && previousFacturaUrl !== finalFacturaUrl) {
-          const removed = await removeInvoiceFile(previousFacturaUrl)
-          if (!removed) notify("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.", "info")
+          const result = await removeInvoiceFileIfUnused(previousFacturaUrl, item?.id)
+          if (result === "failed") notify("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.", "info")
         }
         onOpenChange(false)
         if (onSaved) onSaved()
@@ -763,6 +763,7 @@ export function ItemSheet({
                   onChange={(e) => {
                     setFacturaFile(e.target.files?.[0] || null)
                     setRemoveFactura(false)
+                    setLinkedFactura(null)
                   }}
                   className="sr-only"
                 />
@@ -787,12 +788,51 @@ export function ItemSheet({
                     <span className="truncate text-xs text-muted-foreground">
                       {facturaFile
                         ? facturaFile.name
-                        : removeFactura
+                        : linkedFactura
+                          ? `Vinculada: ${linkedFactura.label}`
+                          : removeFactura
                           ? "La factura actual se quitará al guardar"
                           : "PDF, JPG, PNG u otra imagen"}
                     </span>
                   </span>
                 </label>
+
+                {!isGuest && !facturaFile && !linkedFactura && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-20 gap-2 px-5 text-xs"
+                    onClick={() => setLinkOpen(true)}
+                    title="Usar la factura de otro producto del mismo pedido"
+                  >
+                    <Link2 className="size-4" />
+                    Vincular factura
+                  </Button>
+                )}
+
+                {linkedFactura && !isGuest && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-20 px-5 text-xs"
+                      onClick={() => openInvoiceInNewTab(linkedFactura.path)}
+                    >
+                      Ver vinculada
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-20 px-5 text-xs"
+                      onClick={() => setLinkedFactura(null)}
+                    >
+                      Quitar vínculo
+                    </Button>
+                  </>
+                )}
 
                 {facturaFile && !isGuest && (
                   <Button
@@ -809,7 +849,7 @@ export function ItemSheet({
                   </Button>
                 )}
 
-                {isEditing && item?.facturaUrl && !removeFactura && !facturaFile && (
+                {isEditing && item?.facturaUrl && !removeFactura && !facturaFile && !linkedFactura && (
                   <Button
                     type="button"
                     variant="outline"
@@ -821,7 +861,7 @@ export function ItemSheet({
                   </Button>
                 )}
 
-                {isEditing && item?.facturaUrl && !isGuest && !facturaFile && (
+                {isEditing && item?.facturaUrl && !isGuest && !facturaFile && !linkedFactura && (
                   removeFactura ? (
                     <Button
                       type="button"
@@ -1356,7 +1396,21 @@ export function ItemSheet({
           </div>
         </form>
         {/* Dentro de la ficha: así queda por encima de ella y se puede usar (la ficha es modal). */}
-        {invoiceDialogOpen && item && (
+        {linkOpen && (
+        <LinkInvoiceDialog
+          productId={item?.id}
+          supplier={formData.supplier}
+          purchaseDate={formData.purchaseDate}
+          onClose={() => setLinkOpen(false)}
+          onPick={(invoice) => {
+            setLinkedFactura(invoice)
+            setFacturaFile(null)
+            setRemoveFactura(false)
+            setLinkOpen(false)
+          }}
+        />
+      )}
+      {invoiceDialogOpen && item && (
           <SaleInvoiceDialog
             product={item}
             onClose={() => setInvoiceDialogOpen(false)}

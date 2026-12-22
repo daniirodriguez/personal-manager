@@ -112,6 +112,20 @@ export async function buildMergedPdf(
     onProgress(`${label} ${++done}/${unique.length}…`)
   })
 
+  // Archivos idénticos subidos por separado (la misma factura en dos fichas):
+  // se tratan como uno solo, para que no salgan repetidos ni se cuenten dos veces.
+  const firstByHash = new Map<string, string>()
+  const canonical = new Map<string, string>()
+  for (const path of unique) {
+    const file = files.get(path)
+    if (!file || file instanceof Error) continue
+    const digest = await crypto.subtle.digest("SHA-256", file as BufferSource)
+    const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")
+    const first = firstByHash.get(hash)
+    if (first) canonical.set(path, first)
+    else firstByHash.set(hash, path)
+  }
+
   // 2. Une en orden y apunta dónde empieza cada uno.
   let pages = 0
   for (const item of items) {
@@ -120,12 +134,13 @@ export async function buildMergedPdf(
       problems.push(`${item.title}: ${item.missing ?? "sin archivo"}`)
       continue
     }
-    const seen = startByPath.get(item.path)
+    const path = canonical.get(item.path) ?? item.path
+    const seen = startByPath.get(path)
     if (seen !== undefined) {
       rows.push({ title: item.title, amount: item.amount, page: seen, note: "misma factura" })
       continue
     }
-    const file = files.get(item.path)
+    const file = files.get(path)
     if (!file || file instanceof Error) {
       const why = file instanceof Error ? file.message : "no se ha podido descargar"
       rows.push({ title: item.title, amount: item.amount, note: "no incluida" })
@@ -134,7 +149,7 @@ export async function buildMergedPdf(
     }
     try {
       const added = await append(body, file)
-      startByPath.set(item.path, pages + 1)
+      startByPath.set(path, pages + 1)
       rows.push({ title: item.title, amount: item.amount, page: pages + 1 })
       pages += added
     } catch {

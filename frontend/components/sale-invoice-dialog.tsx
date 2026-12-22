@@ -12,7 +12,7 @@ import {
   type InvoiceType,
   type SaleInvoice,
 } from "@/lib/sale-invoices"
-import { notify, confirmAction } from "@/components/feedback"
+import { notify } from "@/components/feedback"
 import { BuyerFields, EMPTY_BUYER } from "@/components/buyer-fields"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- los productos llegan sin tipar desde la API */
@@ -66,23 +66,15 @@ export function SaleInvoiceDialog({
     Number(product.sellPrice) || 0,
   )
   const needsComplete = regime === "INTRACOMUNITARIA" && type !== "COMPLETA"
+  const series = type === "COMPLETA" ? "FG" : "FS"
 
   const submitManual = async () => {
-    const series = type === "COMPLETA" ? "FG" : "FS"
     const n = Number(number)
     const amount = Number(total.replace(",", "."))
     if (!Number.isInteger(n) || n < 1) return notify("Indica el número de la factura (por ejemplo, 6 para FG-0006).", "error")
     if (!(amount > 0)) return notify("Indica el importe total de la factura.", "error")
     if (!file) return notify("Elige el PDF de la factura.", "error")
-    const fullNumber = `${series}-${String(n).padStart(4, "0")}`
-    if (
-      !(await confirmAction({
-        title: "Registrar factura",
-        message: `Se registrará la factura ${fullNumber} con el PDF «${file.name}».\n\nSi su número es mayor que el último de la serie ${series}, la app seguirá desde él.`,
-        confirmLabel: "Registrar",
-      }))
-    )
-      return
+    // Sin segunda confirmación: lo que va a pasar ya se explica encima del botón.
     setBusy(true)
     let invoice: SaleInvoice
     try {
@@ -120,16 +112,7 @@ export function SaleInvoiceDialog({
     e.preventDefault()
     if (needsComplete) return
     if (manual) return submitManual()
-    const series = type === "COMPLETA" ? "FG" : "FS"
-    if (
-      !(await confirmAction({
-        title: "Emitir factura",
-        message: `Se emitirá una factura ${type === "COMPLETA" ? "completa" : "simplificada"} de la serie ${series} por ${price}.\n\nMientras tenga factura, la venta no se podrá deshacer ni cambiar de precio, fecha o régimen.`,
-        confirmLabel: "Emitir",
-      }))
-    )
-      return
-
+    // Sin segunda confirmación: lo que va a pasar ya se explica encima del botón.
     setBusy(true)
     let invoice: SaleInvoice
     try {
@@ -267,12 +250,29 @@ export function SaleInvoiceDialog({
             </p>
           )}
 
+          {/* Lo que antes pedía una segunda ventana de confirmación */}
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-100/90">
+            {manual ? (
+              <>
+                Se registrará la factura <b>{series}-{(number || "…").padStart(4, "0")}</b>
+                {file ? <> con el PDF «{file.name}»</> : null}. Si su número es mayor que el último de la serie {series}, la app seguirá desde él.
+              </>
+            ) : (
+              <>
+                Se emitirá una factura {type === "COMPLETA" ? "completa" : "simplificada"} de la serie <b>{series}</b> por <b>{price}</b>.
+              </>
+            )}{" "}
+            Mientras tenga factura, la venta no se podrá deshacer ni cambiar de precio, fecha o régimen.
+          </div>
+
           <div className="flex gap-3">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
             <Button type="submit" className="flex-1" disabled={busy || needsComplete}>
-              {busy ? (manual ? "Registrando…" : "Emitiendo…") : manual ? "Registrar factura" : "Emitir factura"}
+              {busy
+                ? manual ? "Registrando…" : "Emitiendo…"
+                : manual ? `Registrar ${series}-${(number || "…").padStart(4, "0")}` : `Emitir factura ${series}`}
             </Button>
           </div>
         </form>

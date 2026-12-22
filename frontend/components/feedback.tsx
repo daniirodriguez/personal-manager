@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import { createPortal } from "react-dom"
+import { AlertDialog } from "radix-ui"
 import { gsap } from "gsap"
 import { prefersReducedMotion } from "@/lib/motion"
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react"
@@ -75,8 +77,12 @@ const TONES: Record<Kind, string> = {
   info: "border-primary/30 text-primary",
 }
 
+const noop = () => () => {}
+
 export function FeedbackHost() {
   const [, setVersion] = useState(0)
+  // true solo en el navegador (document.body no existe al renderizar en el servidor).
+  const mounted = useSyncExternalStore(noop, () => true, () => false)
   const confirmButton = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const toastBox = useRef<HTMLDivElement>(null)
@@ -107,20 +113,15 @@ export function FeedbackHost() {
     gsap.fromTo(dialogRef.current, { opacity: 0, y: -14, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.38, ease: "back.out(1.6)", clearProps: "transform" })
   }, [pending])
 
-  useEffect(() => {
-    if (!pending) return
-    confirmButton.current?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") answer(false)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [pending])
 
-  return (
+  // Se dibuja directamente en <body>: si no, quedaría por detrás de la ficha del
+  // artículo y de otras ventanas, que también van sobre la página entera.
+  if (!mounted) return null
+  return createPortal(
     <>
       <div
         ref={toastBox}
+        data-feedback-toasts
         aria-live="polite"
         className="pointer-events-none fixed inset-x-0 top-3 z-[200] flex flex-col items-center gap-2 px-4 sm:inset-x-auto sm:right-4 sm:top-auto sm:bottom-6 sm:items-end"
       >
@@ -151,35 +152,46 @@ export function FeedbackHost() {
         })}
       </div>
 
-      {pending && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in-0">
-          <div
+      {/*
+        La confirmación usa la misma librería de ventanas que la ficha del artículo
+        (Radix). Así sabe que va por encima de ella: recibe los clics y el teclado,
+        Esc la cierra a ella sola y pulsar en ella no cierra la ficha de debajo.
+      */}
+      <AlertDialog.Root open={!!pending} onOpenChange={(open) => !open && answer(false)}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-xs animate-in fade-in-0" />
+          <AlertDialog.Content
             ref={dialogRef}
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-title"
-            className="w-full max-w-md rounded-[22px] border border-[var(--rim)] bg-popover p-6 text-popover-foreground shadow-[var(--shadow-pop)]"
+            onOpenAutoFocus={(e) => {
+              // El foco va al botón de aceptar, no al de cancelar.
+              e.preventDefault()
+              confirmButton.current?.focus()
+            }}
+            className="fixed top-1/2 left-1/2 z-[151] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[22px] border border-[var(--rim)] bg-popover p-6 text-popover-foreground shadow-[var(--shadow-pop)]"
           >
-            <h2 id="confirm-title" className="text-base font-semibold">
-              {pending.title ?? "Confirmar"}
-            </h2>
-            <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{pending.message}</p>
+            <AlertDialog.Title className="text-base font-semibold">{pending?.title ?? "Confirmar"}</AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 whitespace-pre-line text-sm text-muted-foreground">
+              {pending?.message}
+            </AlertDialog.Description>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" onClick={() => answer(false)}>
-                {pending.cancelLabel ?? "Cancelar"}
-              </Button>
+              <AlertDialog.Cancel asChild>
+                <Button type="button" variant="outline" onClick={() => answer(false)}>
+                  {pending?.cancelLabel ?? "Cancelar"}
+                </Button>
+              </AlertDialog.Cancel>
               <Button
                 ref={confirmButton}
                 type="button"
-                variant={pending.destructive ? "destructive" : "default"}
+                variant={pending?.destructive ? "destructive" : "default"}
                 onClick={() => answer(true)}
               >
-                {pending.confirmLabel ?? "Aceptar"}
+                {pending?.confirmLabel ?? "Aceptar"}
               </Button>
             </div>
-          </div>
-        </div>
-      )}
-    </>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
+    </>,
+    document.body,
   )
 }

@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase"
+import { fetchProductList } from "@/lib/api"
 
 const BUCKET = "invoices"
 const SIGNED_URL_SECONDS = 10 * 60
@@ -55,4 +56,25 @@ export async function removeInvoiceFile(stored: string | null | undefined): Prom
   if (!path) return false
   const { data, error } = await supabase.storage.from(BUCKET).remove([path])
   return !error && (data?.length ?? 0) > 0
+}
+
+/**
+ * Borra el archivo de una factura solo si ningún otro producto lo usa (varias
+ * fichas pueden compartir la misma factura con «Vincular factura»).
+ * Devuelve "in-use" si otro producto lo sigue usando y no se ha borrado.
+ */
+export async function removeInvoiceFileIfUnused(
+  stored: string | null | undefined,
+  exceptProductId?: string,
+): Promise<"removed" | "in-use" | "failed"> {
+  const path = invoicePath(stored)
+  if (!path) return "failed"
+  try {
+    const products = (await fetchProductList()) as { id: string; facturaUrl?: string | null }[]
+    if (products.some((p) => p.id !== exceptProductId && invoicePath(p.facturaUrl) === path)) return "in-use"
+  } catch {
+    // Si no se puede comprobar, mejor no borrar nada.
+    return "in-use"
+  }
+  return (await removeInvoiceFile(path)) ? "removed" : "failed"
 }
