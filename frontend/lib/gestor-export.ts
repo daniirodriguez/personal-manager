@@ -2,7 +2,7 @@ import { apiFetch, describeApiError } from "@/lib/api"
 import { supabase } from "@/lib/supabase"
 import { invoicePath } from "@/lib/invoices"
 import { purchaseInvoiceStatus } from "@/lib/fiscal"
-import { buildQuarterlyWorkbook, quarterlyData, saveFile } from "@/lib/quarterly-export"
+import { buildCashSalesWorkbook, buildQuarterlyWorkbook, quarterlyData, saveFile } from "@/lib/quarterly-export"
 import { createZip } from "@/lib/zip"
 import type { SaleInvoice } from "@/lib/sale-invoices"
 import { buildMergedPdf, dateEs, money, type Item, type Progress } from "@/lib/pdf-merge"
@@ -34,6 +34,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   const tag = `${year}-T${quarter}`
   onProgress("Generando el Excel…")
   const excel = await buildQuarterlyWorkbook(products, year, quarter)
+  const cashExcel = await buildCashSalesWorkbook(products, year, quarter)
   const { sales, purchases, returns } = quarterlyData(products, year, quarter)
 
   // Compras del trimestre, por fecha de compra.
@@ -74,6 +75,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
     `Generada el ${new Date().toLocaleString("es-ES")}`,
     "",
     `- ${excel.fileName}: resumen, ventas (${excel.stats.sales}) y compras (${excel.stats.purchases}).`,
+    ...(cashExcel ? [`- ${cashExcel.fileName}: ventas en efectivo (${cashExcel.count}), aparte; sus facturas se hacen fuera de la app.`] : []),
     `- ${tag}-facturas-compras.pdf: ${buyPdf.included} archivos de ${purchaseItems.length} compras.`,
     `- ${tag}-facturas-ventas.pdf: ${sellPdf.included} facturas de venta con fecha de operación en el trimestre.`,
     "",
@@ -99,6 +101,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   const enc = new TextEncoder()
   const zip = createZip([
     { name: excel.fileName, data: excel.bytes },
+    ...(cashExcel ? [{ name: cashExcel.fileName, data: cashExcel.bytes }] : []),
     { name: `${tag}-facturas-compras.pdf`, data: buyPdf.bytes },
     { name: `${tag}-facturas-ventas.pdf`, data: sellPdf.bytes },
     // BOM para que el Bloc de notas de Windows muestre bien las tildes.

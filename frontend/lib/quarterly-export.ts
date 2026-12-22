@@ -71,9 +71,12 @@ export function quarterlyData(allProducts: any[], year: number, quarter: number)
     return date >= BUSINESS_START_DATE && date >= start && date < end
   }
 
-  const sales = products
+  const allSales = products
     .filter((p) => SALE_STATUSES.includes(p.status) && p.sellPrice != null && inPeriod(p.sellDate))
     .sort((a, b) => +new Date(a.sellDate) - +new Date(b.sellDate))
+  // Las ventas en efectivo van en un archivo aparte (el gestor las recibe por separado).
+  const sales = allSales.filter((p) => !isCash(p))
+  const cashSales = allSales.filter((p) => isCash(p))
   // Las compras en devolución no se dan al gestor como compras: se van a recuperar.
   // Se devuelven aparte para avisar de ellas (LEEME del ZIP).
   const inQuarter = products
@@ -82,12 +85,12 @@ export function quarterlyData(allProducts: any[], year: number, quarter: number)
   const purchases = inQuarter.filter((p) => p.status !== "DEVOLUCION")
   const returns = inQuarter.filter((p) => p.status === "DEVOLUCION")
 
-  return { sales, purchases, returns }
+  return { sales, cashSales, purchases, returns }
 }
 
 /** Genera el Excel del trimestre y lo devuelve (sin descargarlo). */
 export async function buildQuarterlyWorkbook(products: any[], year: number, quarter: number) {
-  const { sales, purchases } = quarterlyData(products, year, quarter)
+  const { sales, cashSales, purchases } = quarterlyData(products, year, quarter)
   const ExcelJS = (await import("exceljs")).default
   const book = new ExcelJS.Workbook()
   book.creator = "ERP"
@@ -225,6 +228,10 @@ export async function buildQuarterlyWorkbook(products: any[], year: number, quar
   addSummary("Total ventas", round(totalSales))
   addSummary("Margen REBU (positivo)", round(totalRebuMargin))
   addSummary("IVA de ventas estimado", round(totalVat))
+  if (cashSales.length) {
+    addSummary("Ventas en efectivo (en archivo aparte, número)", cashSales.length, false)
+    addSummary("Total ventas en efectivo", round(cashSales.reduce((t: number, p: any) => t + Number(p.sellPrice), 0)))
+  }
   summary.addRow({})
   addSummary("Compras (número)", purchases.length, false)
   addSummary("Total compras (IVA incl.)", round(totalPurchases))
@@ -250,6 +257,55 @@ export async function buildQuarterlyWorkbook(products: any[], year: number, quar
   }
 }
 
+/** Archivo aparte con las ventas en efectivo del trimestre (o null si no hay). */
+export async function buildCashSalesWorkbook(products: any[], year: number, quarter: number) {
+  const { cashSales } = quarterlyData(products, year, quarter)
+  if (!cashSales.length) return null
+  const ExcelJS = (await import("exceljs")).default
+  const book = new ExcelJS.Workbook()
+  book.creator = "ERP"
+  book.created = new Date()
+  const sheet = book.addWorksheet("Ventas en efectivo", { views: [{ state: "frozen", ySplit: 1 }] })
+  sheet.columns = [
+    { header: "Fecha venta", key: "sellDate", width: 12, style: { numFmt: DATE } },
+    { header: "SKU", key: "sku", width: 14 },
+    { header: "Producto", key: "name", width: 36 },
+    { header: "Talla", key: "size", width: 8 },
+    { header: "Precio compra", key: "purchasePrice", width: 13, style: { numFmt: MONEY } },
+    { header: "Gastos extra", key: "additionalPrice", width: 12, style: { numFmt: MONEY } },
+    { header: "Envío", key: "shipping", width: 10, style: { numFmt: MONEY } },
+    { header: "Precio venta", key: "sellPrice", width: 13, style: { numFmt: MONEY } },
+    { header: "Beneficio", key: "profit", width: 12, style: { numFmt: MONEY } },
+    { header: "Cobrada", key: "collected", width: 9 },
+  ]
+  let totalSales = 0
+  let totalProfit = 0
+  for (const p of cashSales) {
+    const cost = Number(p.purchasePrice || 0) + Number(p.additionalPrice || 0) + Number(p.outboundShippingCost || 0)
+    const profit = round(Number(p.sellPrice) - cost)
+    totalSales += Number(p.sellPrice)
+    totalProfit += profit
+    sheet.addRow({
+      sellDate: excelDate(p.sellDate),
+      sku: p.sku,
+      name: p.name,
+      size: p.size,
+      purchasePrice: Number(p.purchasePrice || 0),
+      additionalPrice: Number(p.additionalPrice || 0),
+      shipping: Number(p.outboundShippingCost || 0),
+      sellPrice: Number(p.sellPrice),
+      profit,
+      collected: p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
+    })
+  }
+  const total = sheet.addRow({ name: `Total (${cashSales.length} ventas)`, sellPrice: round(totalSales), profit: round(totalProfit) })
+  total.font = { bold: true }
+  sheet.getRow(1).font = { bold: true }
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } }
+  const buffer = await book.xlsx.writeBuffer()
+  return { bytes: new Uint8Array(buffer as ArrayBuffer), fileName: `${year}-T${quarter}-ventas-efectivo.xlsx`, count: cashSales.length }
+}
+
 /** Descarga un archivo generado en el navegador. */
 export function saveFile(bytes: Uint8Array, fileName: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
@@ -268,5 +324,7 @@ export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsh
 export async function downloadQuarterlyExport(products: any[], year: number, quarter: number) {
   const { bytes, fileName, stats } = await buildQuarterlyWorkbook(products, year, quarter)
   saveFile(bytes, fileName, XLSX_TYPE)
+  const cash = await buildCashSalesWorkbook(products, year, quarter)
+  if (cash) saveFile(cash.bytes, cash.fileName, XLSX_TYPE)
   return stats
 }
