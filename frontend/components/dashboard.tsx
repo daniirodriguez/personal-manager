@@ -21,6 +21,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
+import { calculatePurchaseTax } from "@/lib/purchase-tax"
 import { BUSINESS_START_DATE, isPersonalSale, quarterRange, purchaseInvoiceStatus, saleAccrualDate } from "@/lib/fiscal"
 import { downloadQuarterlyExport } from "@/lib/quarterly-export"
 import { downloadGestorZip } from "@/lib/gestor-export"
@@ -238,7 +239,6 @@ export function Dashboard() {
   })
 
   const rebusSales = ivaQuarterSales.filter((p) => !p.fiscalRegime || p.fiscalRegime === "REBU")
-  const vatNeedsReview = ivaQuarterSales.filter((p) => p.fiscalRegime && p.fiscalRegime !== "REBU")
 
   // Revisión necesaria: operaciones desde el alta que siguen sin régimen fiscal indicado.
   // Los registros anteriores al 28/09/2026 se consideran anteriores al inicio de actividad.
@@ -282,7 +282,31 @@ export function Dashboard() {
     sum + (Number(p.sellPrice) || 0) - (Number(p.purchasePrice) || 0) - (Number(p.additionalPrice) || 0) - (Number(p.outboundShippingCost) || 0), 0)
     
   const modelo130Orientativo = Math.max(0, beneficioAcumuladoPeriodo) * 0.20
-  const dineroEstimadoPagar = ivaRebuEstimado + modelo130Orientativo
+
+  // 1. IVA de todas las ventas del trimestre (lo que cobras de IVA).
+  //    REBU y ventas sin régimen: sobre el margen positivo. General: sobre el precio.
+  const ivaGeneralVentas = ivaQuarterSales.reduce((sum, p) => {
+    const price = Number(p.sellPrice) || 0
+    if (p.fiscalRegime === "GENERAL_21") return sum + price * 21 / 121
+    if (p.fiscalRegime === "GENERAL_10") return sum + price * 10 / 110
+    return sum
+  }, 0)
+  const ivaVentas = ivaRebuEstimado + ivaGeneralVentas
+
+  // 2. IVA deducible de las compras del trimestre: con IVA y con la factura ya subida
+  //    (las pedidas se deducen cuando llegue la factura). Sin devoluciones.
+  const ivaCompras = products.reduce((sum, p) => {
+    if (!p.purchaseDate || p.status === "DEVOLUCION" || !p.facturaUrl) return sum
+    const date = new Date(p.purchaseDate)
+    if (date < BUSINESS_START_DATE || date < ivaStart || date >= ivaEnd) return sum
+    if (p.purchaseFiscalRegime !== "GENERAL_21" && p.purchaseFiscalRegime !== "CUSTOM_VAT") return sum
+    const tax = calculatePurchaseTax(Number(p.purchasePrice) || 0, p.purchaseFiscalRegime, p.purchaseVatRate)
+    return sum + (tax.isValid ? tax.vat : 0)
+  }, 0)
+
+  // 3. Resultado del IVA: positivo, a pagar; negativo, a compensar (o devolver en el 4T).
+  const resultadoIva = ivaVentas - ivaCompras
+  const dineroEstimadoPagar = Math.max(0, resultadoIva) + modelo130Orientativo
 
   const dynamicChartData = useMemo(() => {
     // CAMBIO: Ahora usa chartEndDate en lugar de new Date()
@@ -550,16 +574,47 @@ export function Dashboard() {
             </div>
           )}
           <div className="rounded-xl border border-border/60 bg-background/50 p-5">
-            <p className="text-sm text-muted-foreground">Dinero estimado a pagar / reservar</p>
-            <p className="text-3xl font-bold tracking-tight mt-2">{fmt(dineroEstimadoPagar)}</p>
-            <p className="text-xs text-muted-foreground mt-2">
-              Incluye IVA REBU estimado del trimestre ({fmt(ivaRebuEstimado)}) y una provisión orientativa del modelo 130 ({fmt(modelo130Orientativo)}).
-            </p>
+            <div className="grid gap-2 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-muted-foreground">1. IVA de tus ventas</span>
+                <span className="font-semibold tabular-nums">{fmt(ivaVentas)}</span>
+              </div>
+              <p className="-mt-1 text-xs text-muted-foreground">
+                REBU (sobre el margen) {fmt(ivaRebuEstimado)} · Régimen general (21 % y 10 %) {fmt(ivaGeneralVentas)}
+              </p>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-muted-foreground">2. IVA deducible de tus compras</span>
+                <span className="font-semibold tabular-nums">− {fmt(ivaCompras)}</span>
+              </div>
+              <p className="-mt-1 text-xs text-muted-foreground">Compras con IVA y factura subida. Las pedidas se cuentan cuando llegue la factura.</p>
+              <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-border/60 pt-2">
+                <span className="font-medium">3. Resultado del IVA</span>
+                <span className={`font-bold tabular-nums ${resultadoIva < 0 ? "text-emerald-500" : ""}`}>{fmt(resultadoIva)}</span>
+              </div>
+              <p className="-mt-1 text-xs text-muted-foreground">
+                {resultadoIva < 0
+                  ? Number(ivaQuarter) === 4
+                    ? "A tu favor: en el 4.º trimestre puedes pedir que te lo devuelvan."
+                    : "A tu favor: se compensa en los trimestres siguientes."
+                  : "A pagar en el modelo 303."}
+              </p>
+              <div className="flex items-baseline justify-between gap-3 pt-1">
+                <span className="text-muted-foreground">Reserva IRPF (modelo 130, 20 % del beneficio del año)</span>
+                <span className="font-semibold tabular-nums">{fmt(modelo130Orientativo)}</span>
+              </div>
+            </div>
+            <div className="mt-4 border-t border-border/60 pt-3">
+              <p className="text-sm text-muted-foreground">Dinero estimado a pagar / reservar</p>
+              <p className="text-3xl font-bold tracking-tight mt-1">{fmt(dineroEstimadoPagar)}</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Resultado del IVA (si es a pagar) más la reserva del IRPF.
+              </p>
+            </div>
           </div>
           <div className="flex items-start gap-2 mt-4 text-xs text-muted-foreground leading-relaxed">
             <AlertTriangle className="size-4 shrink-0 mt-0.5" />
             <p>
-              Es una estimación simplificada para controlar tu caja, no una liquidación exacta ni una estimación de devoluciones. Solo considera ventas desde el 28/09/2026. El IVA mostrado se calcula sobre el margen positivo de las ventas REBU; {vatNeedsReview.length > 0 ? `${vatNeedsReview.length} venta(s) del periodo tienen otro régimen fiscal y no están incluidas.` : "los productos con otro régimen fiscal no están incluidos en este cálculo."} El modelo 130 se aproxima al 20% del beneficio registrado acumulado hasta el trimestre seleccionado, sin descontar pagos anteriores ni incluir gastos generales, retenciones u otros ajustes. Contrasta el importe real con tu gestor.
+              Es una estimación simplificada para controlar tu caja, no una liquidación exacta ni una estimación de devoluciones. Solo considera operaciones desde el 28/09/2026. Las ventas cuentan en el trimestre de su devengo; las exportaciones, intracomunitarias y no sujetas no llevan IVA español. No incluye el IVA de gastos generales. El modelo 130 se aproxima al 20% del beneficio registrado acumulado hasta el trimestre seleccionado, sin descontar pagos anteriores ni incluir gastos generales, retenciones u otros ajustes. Contrasta el importe real con tu gestor.
             </p>
           </div>
         </CardContent>
