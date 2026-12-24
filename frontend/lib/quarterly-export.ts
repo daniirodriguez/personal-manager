@@ -50,17 +50,9 @@ const INVOICE_LABELS = {
   "before-start": "Anterior al alta",
 } as const
 
-const MONEY = '#,##0.00 "€"'
-const DATE = "dd/mm/yyyy"
 
 const isCash = (p: any) => String(p.sellPlatform || "").toLowerCase() === "efectivo"
 
-// Celda de fecha que Excel muestra como el día de Madrid, sin desfase horario.
-function excelDate(value: string | null | undefined) {
-  if (!value) return null
-  const [y, m, d] = madridDateString(value).split("-").map(Number)
-  return new Date(Date.UTC(y, m - 1, d))
-}
 
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 
@@ -92,224 +84,184 @@ export function quarterlyData(allProducts: any[], year: number, quarter: number)
   return { sales, cashSales, purchases, returns }
 }
 
-/** Genera el Excel del trimestre y lo devuelve (sin descargarlo). */
-export async function buildQuarterlyWorkbook(products: any[], year: number, quarter: number) {
+// --- CSV --------------------------------------------------------------------
+// Separador «;» y coma decimal, como espera Excel en español. UTF-8 con BOM
+// para que se vean bien las tildes al abrirlo.
+
+type Cell = string | number | null | undefined
+
+const csvDate = (value: string | null | undefined) =>
+  value ? madridDateString(value).split("-").reverse().join("/") : ""
+const csvMoney = (n: number | null | undefined) => (n == null ? "" : round(n).toFixed(2).replace(".", ","))
+
+function csvFile(headers: string[], rows: Cell[][]): Uint8Array {
+  const esc = (v: Cell) => {
+    const t = v == null ? "" : String(v)
+    return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  const text = [headers, ...rows].map((r) => r.map(esc).join(";")).join("\r\n") + "\r\n"
+  return new TextEncoder().encode("\uFEFF" + text)
+}
+
+/**
+ * Referencia de una factura de venta dentro del PDF de facturas del ZIP:
+ * número → página en la que empieza. Sin ella, la columna lleva solo el número.
+ */
+export interface SaleInvoiceRefs {
+  pdfName: string
+  pageByNumber: Map<string, number>
+}
+
+/** CSV del trimestre: resumen, ventas, compras y (si hay) ventas en efectivo. */
+export function buildQuarterlyCsvs(products: any[], year: number, quarter: number, refs?: SaleInvoiceRefs) {
   const { sales, cashSales, purchases } = quarterlyData(products, year, quarter)
-  const ExcelJS = (await import("exceljs")).default
-  const book = new ExcelJS.Workbook()
-  book.creator = "ERP"
-  book.created = new Date()
-  // Las hojas salen en el orden en que se crean: el resumen primero.
-  const summary = book.addWorksheet("Resumen")
+  const tag = `${year}-T${quarter}`
 
   // --- Ventas ---
-  const salesSheet = book.addWorksheet("Ventas", { views: [{ state: "frozen", ySplit: 1 }] })
-  salesSheet.columns = [
-    { header: "Fecha venta", key: "sellDate", width: 12, style: { numFmt: DATE } },
-    { header: "Fecha devengo", key: "accrualDate", width: 13, style: { numFmt: DATE } },
-    { header: "Nº factura", key: "invoice", width: 11 },
-    { header: "SKU", key: "sku", width: 14 },
-    { header: "Producto", key: "name", width: 36 },
-    { header: "Talla", key: "size", width: 8 },
-    { header: "Plataforma", key: "platform", width: 14 },
-    { header: "Medio de cobro", key: "payment", width: 15 },
-    { header: "Precio venta", key: "sellPrice", width: 13, style: { numFmt: MONEY } },
-    { header: "Precio compra", key: "purchasePrice", width: 13, style: { numFmt: MONEY } },
-    { header: "Régimen venta", key: "regime", width: 16 },
-    { header: "Destino", key: "destination", width: 15 },
-    { header: "Margen REBU", key: "rebuMargin", width: 13, style: { numFmt: MONEY } },
-    { header: "IVA estimado", key: "vat", width: 13, style: { numFmt: MONEY } },
-    { header: "Cobrado", key: "collected", width: 9 },
-    { header: "Observaciones", key: "notes", width: 40 },
-  ]
-
   let totalSales = 0
   let totalRebuMargin = 0
   let totalVat = 0
-  for (const p of sales) {
-    const cash = isCash(p)
-    const tax = cash ? null : calculateSaleTax(p, false)
+  const salesRows: Cell[][] = sales.map((p: any) => {
+    const tax = calculateSaleTax(p, false)
     const isRebu = p.fiscalRegime === "REBU"
     const margin = isRebu ? round(Math.max(0, Number(p.sellPrice) - Number(p.purchasePrice || 0))) : null
-    const notes = cash
-      ? "Cobro en efectivo, sin régimen de venta asignado"
-      : !p.fiscalRegime
-        ? "Falta el régimen de venta"
-        : !tax
-          ? "Falta el régimen de compra para estimar el IVA"
-          : ""
-
+    const notes = !p.fiscalRegime ? "Falta el régimen de venta" : !tax ? "Falta el régimen de compra para estimar el IVA" : ""
     totalSales += Number(p.sellPrice)
     if (margin != null) totalRebuMargin += margin
     if (tax) totalVat += tax.vat
-
-    salesSheet.addRow({
-      sellDate: excelDate(p.sellDate),
-      accrualDate: excelDate(p.accrualDate),
-      invoice: p.saleInvoices?.[0]?.fullNumber ?? p.linkedInvoice?.fullNumber ?? "",
-      sku: p.sku,
-      name: p.name,
-      size: p.size,
-      platform: p.sellPlatform || "",
-      payment: cash ? "Efectivo" : "Plataforma / transferencia",
-      sellPrice: Number(p.sellPrice),
-      purchasePrice: Number(p.purchasePrice || 0),
-      regime: SALE_REGIME_LABELS[p.fiscalRegime] || "",
-      destination: DESTINATION_LABELS[p.exportDestination] || "",
-      rebuMargin: margin,
-      vat: tax ? round(tax.vat) : null,
-      collected: p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
+    // Su propia factura o la factura en la que va incluida junto a otro artículo.
+    const invoice: string = p.saleInvoices?.[0]?.fullNumber ?? p.linkedInvoice?.fullNumber ?? ""
+    const page = invoice ? refs?.pageByNumber.get(invoice) : undefined
+    const reference = !invoice ? "" : page ? `${invoice} · ${refs!.pdfName}, pág. ${page}` : invoice
+    return [
+      csvDate(p.sellDate),
+      csvDate(p.accrualDate),
+      invoice,
+      reference,
+      p.sku,
+      p.name,
+      p.size,
+      p.sellPlatform || "",
+      "Plataforma / transferencia",
+      csvMoney(Number(p.sellPrice)),
+      csvMoney(Number(p.purchasePrice || 0)),
+      SALE_REGIME_LABELS[p.fiscalRegime] || "",
+      DESTINATION_LABELS[p.exportDestination] || "",
+      csvMoney(margin),
+      tax ? csvMoney(tax.vat) : "",
+      p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
       notes,
-    })
-  }
+    ]
+  })
+  const salesCsv = csvFile(
+    [
+      "Fecha venta", "Fecha devengo", "Nº factura", "Referencia factura", "SKU", "Producto", "Talla", "Plataforma",
+      "Medio de cobro", "Precio venta", "Precio compra", "Régimen venta", "Destino", "Margen REBU", "IVA estimado",
+      "Cobrado", "Observaciones",
+    ],
+    salesRows,
+  )
 
   // --- Compras ---
-  const purchasesSheet = book.addWorksheet("Compras", { views: [{ state: "frozen", ySplit: 1 }] })
-  purchasesSheet.columns = [
-    { header: "Fecha compra", key: "purchaseDate", width: 12, style: { numFmt: DATE } },
-    { header: "SKU", key: "sku", width: 14 },
-    { header: "Producto", key: "name", width: 36 },
-    { header: "Talla", key: "size", width: 8 },
-    { header: "Proveedor", key: "supplier", width: 18 },
-    { header: "Precio (IVA incl.)", key: "price", width: 15, style: { numFmt: MONEY } },
-    { header: "Régimen compra", key: "regime", width: 18 },
-    { header: "Tipo IVA", key: "rate", width: 9 },
-    { header: "Base imponible", key: "base", width: 14, style: { numFmt: MONEY } },
-    { header: "IVA soportado", key: "vat", width: 13, style: { numFmt: MONEY } },
-    { header: "Gastos extra", key: "extra", width: 12, style: { numFmt: MONEY } },
-    { header: "Factura / justificante", key: "invoice", width: 28 },
-    { header: "Pagado", key: "paid", width: 8 },
-  ]
-
   let totalPurchases = 0
   let totalInputVat = 0
   let missingInvoices = 0
   let missingProofs = 0
-  for (const p of purchases) {
+  const purchaseRows: Cell[][] = purchases.map((p: any) => {
     const price = Number(p.purchasePrice || 0)
     const regime = p.purchaseFiscalRegime as PurchaseFiscalRegime | null
     const tax = regime && regime !== "REBU" ? calculatePurchaseTax(price, regime, p.purchaseVatRate) : null
     const invoice = purchaseInvoiceStatus(p)
     if (invoice === "missing" || invoice === "no-regime") missingInvoices++
     if (invoice === "missing-proof") missingProofs++
-
     totalPurchases += price
     if (tax?.isValid) totalInputVat += tax.vat
-
-    const row = purchasesSheet.addRow({
-      purchaseDate: excelDate(p.purchaseDate),
-      sku: p.sku,
-      name: p.name,
-      size: p.size,
-      supplier: p.supplier || "",
-      price,
-      regime: PURCHASE_REGIME_LABELS[regime ?? ""] || "",
-      rate: tax?.isValid ? `${tax.rate} %` : "",
-      base: tax?.isValid ? tax.netPrice : null,
-      vat: tax?.isValid ? tax.vat : null,
-      extra: Number(p.additionalPrice || 0),
-      invoice:
-        (invoice === "ok" && regime === "REBU" ? "Sí (justificante)" : INVOICE_LABELS[invoice]) +
+    return [
+      csvDate(p.purchaseDate),
+      p.sku,
+      p.name,
+      p.size,
+      p.supplier || "",
+      csvMoney(price),
+      PURCHASE_REGIME_LABELS[regime ?? ""] || "",
+      tax?.isValid ? `${tax.rate} %` : "",
+      tax?.isValid ? csvMoney(tax.netPrice) : "",
+      tax?.isValid ? csvMoney(tax.vat) : "",
+      csvMoney(Number(p.additionalPrice || 0)),
+      (invoice === "ok" && regime === "REBU" ? "Sí (justificante)" : INVOICE_LABELS[invoice]) +
         (p.invoiceRequestNote && (invoice === "requested" || invoice === "unavailable") ? ` (${p.invoiceRequestNote})` : ""),
-      paid: p.isPaid ? "Sí" : "No",
+      p.isPaid ? "Sí" : "No",
+    ]
+  })
+  const purchasesCsv = csvFile(
+    [
+      "Fecha compra", "SKU", "Producto", "Talla", "Proveedor", "Precio (IVA incl.)", "Régimen compra", "Tipo IVA",
+      "Base imponible", "IVA soportado", "Gastos extra", "Factura / justificante", "Pagado",
+    ],
+    purchaseRows,
+  )
+
+  // --- Ventas en efectivo (aparte) ---
+  let cashCsv: Uint8Array | null = null
+  let totalCash = 0
+  if (cashSales.length) {
+    let totalProfit = 0
+    const rows: Cell[][] = cashSales.map((p: any) => {
+      const cost = Number(p.purchasePrice || 0) + Number(p.additionalPrice || 0) + Number(p.outboundShippingCost || 0)
+      const profit = round(Number(p.sellPrice) - cost)
+      totalCash += Number(p.sellPrice)
+      totalProfit += profit
+      return [
+        csvDate(p.sellDate),
+        p.sku,
+        p.name,
+        p.size,
+        csvMoney(Number(p.purchasePrice || 0)),
+        csvMoney(Number(p.additionalPrice || 0)),
+        csvMoney(Number(p.outboundShippingCost || 0)),
+        csvMoney(Number(p.sellPrice)),
+        csvMoney(profit),
+        p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
+      ]
     })
-    if (invoice === "missing" || invoice === "no-regime" || invoice === "missing-proof") {
-      row.getCell("invoice").font = { bold: true, color: { argb: "FFC00000" } }
-    }
+    rows.push(["", "", `Total (${cashSales.length} ventas)`, "", "", "", "", csvMoney(totalCash), csvMoney(totalProfit), ""])
+    cashCsv = csvFile(
+      ["Fecha venta", "SKU", "Producto", "Talla", "Precio compra", "Gastos extra", "Envío", "Precio venta", "Beneficio", "Cobrada"],
+      rows,
+    )
   }
 
   // --- Resumen ---
-  summary.columns = [
-    { key: "label", width: 42 },
-    { key: "value", width: 16 },
+  const summaryRows: Cell[][] = [
+    [`${quarter}.º trimestre de ${year}`, ""],
+    ["Ventas (número)", sales.length],
+    ["Total ventas", csvMoney(totalSales)],
+    ["Margen REBU (positivo)", csvMoney(totalRebuMargin)],
+    ["IVA de ventas estimado", csvMoney(totalVat)],
+    ...(cashSales.length
+      ? [
+          ["Ventas en efectivo (en archivo aparte, número)", cashSales.length],
+          ["Total ventas en efectivo", csvMoney(totalCash)],
+        ]
+      : []),
+    ["Compras (número)", purchases.length],
+    ["Total compras (IVA incl.)", csvMoney(totalPurchases)],
+    ["IVA soportado estimado", csvMoney(totalInputVat)],
+    ["Compras sin factura o sin régimen", missingInvoices],
+    ["Compras REBU sin justificante", missingProofs],
+    ["Estimación generada por el ERP. Los importes de IVA son orientativos y no sustituyen la liquidación.", ""],
   ]
-  const addSummary = (label: string, value: number | string, money = true) => {
-    const row = summary.addRow({ label, value })
-    if (money && typeof value === "number") row.getCell("value").numFmt = MONEY
-    return row
-  }
-  summary.addRow({ label: `${quarter}.º trimestre de ${year}` }).font = { bold: true, size: 14 }
-  summary.addRow({})
-  addSummary("Ventas (número)", sales.length, false)
-  addSummary("Total ventas", round(totalSales))
-  addSummary("Margen REBU (positivo)", round(totalRebuMargin))
-  addSummary("IVA de ventas estimado", round(totalVat))
-  if (cashSales.length) {
-    addSummary("Ventas en efectivo (en archivo aparte, número)", cashSales.length, false)
-    addSummary("Total ventas en efectivo", round(cashSales.reduce((t: number, p: any) => t + Number(p.sellPrice), 0)))
-  }
-  summary.addRow({})
-  addSummary("Compras (número)", purchases.length, false)
-  addSummary("Total compras (IVA incl.)", round(totalPurchases))
-  addSummary("IVA soportado estimado", round(totalInputVat))
-  const missingRow = addSummary("Compras sin factura o sin régimen", missingInvoices, false)
-  if (missingInvoices > 0) missingRow.getCell("value").font = { bold: true, color: { argb: "FFC00000" } }
-  const proofRow = addSummary("Compras REBU sin justificante", missingProofs, false)
-  if (missingProofs > 0) proofRow.getCell("value").font = { bold: true, color: { argb: "FFC00000" } }
-  summary.addRow({})
-  summary.addRow({
-    label: "Estimación generada por el ERP. Los importes de IVA son orientativos y no sustituyen la liquidación.",
-  }).font = { italic: true, color: { argb: "FF666666" } }
+  const summaryCsv = csvFile(["Concepto", "Valor"], summaryRows)
 
-  for (const sheet of [salesSheet, purchasesSheet]) {
-    sheet.getRow(1).font = { bold: true }
-    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } }
-  }
-  const buffer = await book.xlsx.writeBuffer()
   return {
-    bytes: new Uint8Array(buffer as ArrayBuffer),
-    fileName: `${year}-T${quarter}-ventas-y-compras.xlsx`,
-    stats: { sales: sales.length, purchases: purchases.length, missingInvoices, missingProofs },
+    files: [
+      { name: `${tag}-resumen.csv`, data: summaryCsv },
+      { name: `${tag}-ventas.csv`, data: salesCsv },
+      { name: `${tag}-compras.csv`, data: purchasesCsv },
+      ...(cashCsv ? [{ name: `${tag}-ventas-efectivo.csv`, data: cashCsv }] : []),
+    ],
+    stats: { sales: sales.length, purchases: purchases.length, cashSales: cashSales.length, missingInvoices, missingProofs },
   }
-}
-
-/** Archivo aparte con las ventas en efectivo del trimestre (o null si no hay). */
-export async function buildCashSalesWorkbook(products: any[], year: number, quarter: number) {
-  const { cashSales } = quarterlyData(products, year, quarter)
-  if (!cashSales.length) return null
-  const ExcelJS = (await import("exceljs")).default
-  const book = new ExcelJS.Workbook()
-  book.creator = "ERP"
-  book.created = new Date()
-  const sheet = book.addWorksheet("Ventas en efectivo", { views: [{ state: "frozen", ySplit: 1 }] })
-  sheet.columns = [
-    { header: "Fecha venta", key: "sellDate", width: 12, style: { numFmt: DATE } },
-    { header: "SKU", key: "sku", width: 14 },
-    { header: "Producto", key: "name", width: 36 },
-    { header: "Talla", key: "size", width: 8 },
-    { header: "Precio compra", key: "purchasePrice", width: 13, style: { numFmt: MONEY } },
-    { header: "Gastos extra", key: "additionalPrice", width: 12, style: { numFmt: MONEY } },
-    { header: "Envío", key: "shipping", width: 10, style: { numFmt: MONEY } },
-    { header: "Precio venta", key: "sellPrice", width: 13, style: { numFmt: MONEY } },
-    { header: "Beneficio", key: "profit", width: 12, style: { numFmt: MONEY } },
-    { header: "Cobrada", key: "collected", width: 9 },
-  ]
-  let totalSales = 0
-  let totalProfit = 0
-  for (const p of cashSales) {
-    const cost = Number(p.purchasePrice || 0) + Number(p.additionalPrice || 0) + Number(p.outboundShippingCost || 0)
-    const profit = round(Number(p.sellPrice) - cost)
-    totalSales += Number(p.sellPrice)
-    totalProfit += profit
-    sheet.addRow({
-      sellDate: excelDate(p.sellDate),
-      sku: p.sku,
-      name: p.name,
-      size: p.size,
-      purchasePrice: Number(p.purchasePrice || 0),
-      additionalPrice: Number(p.additionalPrice || 0),
-      shipping: Number(p.outboundShippingCost || 0),
-      sellPrice: Number(p.sellPrice),
-      profit,
-      collected: p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
-    })
-  }
-  const total = sheet.addRow({ name: `Total (${cashSales.length} ventas)`, sellPrice: round(totalSales), profit: round(totalProfit) })
-  total.font = { bold: true }
-  sheet.getRow(1).font = { bold: true }
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } }
-  const buffer = await book.xlsx.writeBuffer()
-  return { bytes: new Uint8Array(buffer as ArrayBuffer), fileName: `${year}-T${quarter}-ventas-efectivo.xlsx`, count: cashSales.length }
 }
 
 /** Descarga un archivo generado en el navegador. */
@@ -324,13 +276,10 @@ export function saveFile(bytes: Uint8Array, fileName: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-/** Solo el Excel del trimestre (lo que descarga un invitado). */
+/** Solo los CSV del trimestre, en un ZIP (lo que descarga un invitado). */
 export async function downloadQuarterlyExport(products: any[], year: number, quarter: number) {
-  const { bytes, fileName, stats } = await buildQuarterlyWorkbook(products, year, quarter)
-  saveFile(bytes, fileName, XLSX_TYPE)
-  const cash = await buildCashSalesWorkbook(products, year, quarter)
-  if (cash) saveFile(cash.bytes, cash.fileName, XLSX_TYPE)
+  const { createZip } = await import("@/lib/zip")
+  const { files, stats } = buildQuarterlyCsvs(products, year, quarter)
+  saveFile(createZip(files), `${year}-T${quarter}-csv.zip`, "application/zip")
   return stats
 }

@@ -2,7 +2,7 @@ import { apiFetch, describeApiError } from "@/lib/api"
 import { supabase } from "@/lib/supabase"
 import { invoicePath } from "@/lib/invoices"
 import { purchaseInvoiceStatus } from "@/lib/fiscal"
-import { buildCashSalesWorkbook, buildQuarterlyWorkbook, quarterlyData, saveFile } from "@/lib/quarterly-export"
+import { buildQuarterlyCsvs, quarterlyData, saveFile } from "@/lib/quarterly-export"
 import { createZip } from "@/lib/zip"
 import type { SaleInvoice } from "@/lib/sale-invoices"
 import { buildMergedPdf, dateEs, money, type Item, type Progress } from "@/lib/pdf-merge"
@@ -10,7 +10,7 @@ import { buildMergedPdf, dateEs, money, type Item, type Progress } from "@/lib/p
 /* eslint-disable @typescript-eslint/no-explicit-any -- los productos llegan sin tipar desde la API */
 
 /*
- * «Exportar para el gestor»: un ZIP con el Excel del trimestre y dos PDF,
+ * «Exportar para el gestor»: un ZIP con los CSV del trimestre y dos PDF,
  * uno con todas las facturas de compra y otro con las de venta, cada uno con
  * un índice al principio. Todo se hace en el navegador.
  */
@@ -29,12 +29,9 @@ async function fetchSaleInvoices(): Promise<SaleInvoice[]> {
   return (await res.json()) as SaleInvoice[]
 }
 
-/** Exporta el ZIP del trimestre: Excel + PDF de compras + PDF de ventas + LEEME. */
+/** Exporta el ZIP del trimestre: CSV + PDF de compras + PDF de ventas + LEEME. */
 export async function downloadGestorZip(products: any[], year: number, quarter: number, onProgress: Progress) {
   const tag = `${year}-T${quarter}`
-  onProgress("Generando el Excel…")
-  const excel = await buildQuarterlyWorkbook(products, year, quarter)
-  const cashExcel = await buildCashSalesWorkbook(products, year, quarter)
   const { sales, purchases, returns } = quarterlyData(products, year, quarter)
 
   // Compras del trimestre, por fecha de compra.
@@ -73,6 +70,16 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   const buyPdf = await buildMergedPdf(`Facturas de compra · ${quarter}T ${year}`, purchaseItems, downloadFile, onProgress, "Uniendo facturas de compra")
   const sellPdf = await buildMergedPdf(`Facturas de venta · ${quarter}T ${year}`, saleItems, downloadFile, onProgress, "Uniendo facturas de venta")
 
+  // Los CSV se hacen después de los PDF: así cada venta lleva la página donde está su factura.
+  onProgress("Generando los CSV…")
+  const salesPdfName = `${tag}-facturas-ventas.pdf`
+  const pageByNumber = new Map<string, number>()
+  for (const inv of invoices) {
+    const page = inv.pdfPath ? sellPdf.pageByPath.get(inv.pdfPath) : undefined
+    if (page) pageByNumber.set(inv.fullNumber, page)
+  }
+  const csv = buildQuarterlyCsvs(products, year, quarter, { pdfName: salesPdfName, pageByNumber })
+
   // Ventas del trimestre que aún no tienen ninguna factura.
   // Las de efectivo no se listan: su factura se hace fuera de la app.
   const salesWithoutInvoice = sales.filter(
@@ -84,8 +91,9 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
     `Exportación para el gestor · ${quarter}T ${year}`,
     `Generada el ${new Date().toLocaleString("es-ES")}`,
     "",
-    `- ${excel.fileName}: resumen, ventas (${excel.stats.sales}) y compras (${excel.stats.purchases}).`,
-    ...(cashExcel ? [`- ${cashExcel.fileName}: ventas en efectivo (${cashExcel.count}), aparte; sus facturas se hacen fuera de la app.`] : []),
+    `- ${tag}-resumen.csv, ${tag}-ventas.csv (${csv.stats.sales}) y ${tag}-compras.csv (${csv.stats.purchases}). En ventas, la columna «Referencia factura» dice en qué página de ${salesPdfName} está la factura de cada venta.`,
+    ...(csv.stats.cashSales ? [`- ${tag}-ventas-efectivo.csv: ventas en efectivo (${csv.stats.cashSales}), aparte; sus facturas se hacen fuera de la app.`] : []),
+    "  Los CSV usan «;» como separador y coma decimal: se abren directamente con Excel.",
     `- ${tag}-facturas-compras.pdf: ${buyPdf.included} archivos de ${purchaseItems.length} compras.`,
     `- ${tag}-facturas-ventas.pdf: ${sellPdf.included} facturas de venta con fecha de operación en el trimestre.`,
     "",
@@ -99,7 +107,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
     ...(returns.length
       ? [
           "",
-          "Compras en devolución (no incluidas en el Excel ni en el PDF de compras; pendientes de reembolso):",
+          "Compras en devolución (no incluidas en los CSV ni en el PDF de compras; pendientes de reembolso):",
           ...returns.map(
             (p: any) =>
               `  · ${dateEs(p.purchaseDate)} · ${p.supplier || "Proveedor sin indicar"} · ${p.name}${p.size ? ` · talla ${p.size}` : ""} · ${money(Number(p.purchasePrice || 0) + Number(p.additionalPrice || 0))}`,
@@ -110,8 +118,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   ]
   const enc = new TextEncoder()
   const zip = createZip([
-    { name: excel.fileName, data: excel.bytes },
-    ...(cashExcel ? [{ name: cashExcel.fileName, data: cashExcel.bytes }] : []),
+    ...csv.files,
     { name: `${tag}-facturas-compras.pdf`, data: buyPdf.bytes },
     { name: `${tag}-facturas-ventas.pdf`, data: sellPdf.bytes },
     // BOM para que el Bloc de notas de Windows muestre bien las tildes.

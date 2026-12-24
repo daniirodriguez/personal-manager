@@ -195,6 +195,13 @@ export async function buildMergedPdf(
   const copied = await out.copyPages(body, body.getPageIndices())
   copied.forEach((p) => out.addPage(p))
   out.setTitle(heading)
-  return { bytes: await out.save(), problems, included: startByPath.size }
+  // Página (del PDF final, contando el índice) donde empieza cada archivo, por su ruta.
+  const pageByPath = new Map<string, number>()
+  for (const item of items) {
+    if (!item.path) continue
+    const start = startByPath.get(canonical.get(item.path) ?? item.path)
+    if (start !== undefined) pageByPath.set(item.path, start + indexPages)
+  }
+  return { bytes: await out.save(), problems, included: startByPath.size, pageByPath }
 }
 

@@ -90,7 +90,7 @@ export function Dashboard() {
   const [batchOpen, setBatchOpen] = useState(false)
   const userRole = useUserRole()
 
-  // Administrador: ZIP con el Excel y las facturas en PDF. Invitado: solo el Excel
+  // Administrador: ZIP con los CSV y las facturas en PDF. Invitado: solo los CSV
   // (las facturas del almacén solo las puede descargar el administrador).
   const handleExport = async () => {
     setExporting(true)
@@ -569,7 +569,7 @@ export function Dashboard() {
                 {quarterPurchasesWithoutInvoice.length === 1
                   ? "1 compra de este trimestre no tiene factura"
                   : `${quarterPurchasesWithoutInvoice.length} compras de este trimestre no tienen factura`}
-                {" "}(o les falta el régimen de compra). Complétalas antes de enviar el Excel a tu gestor; en el inventario aparecen marcadas en rojo.
+                {" "}(o les falta el régimen de compra). Complétalas antes de enviar la exportación a tu gestor; en el inventario aparecen marcadas en rojo.
               </p>
             </div>
           )}
