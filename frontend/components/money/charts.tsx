@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef } from "react"
 import { gsap } from "gsap"
 import { prefersReducedMotion } from "@/lib/motion"
+import { eur2 } from "@/lib/money-api"
 
 /* Gráficos ligeros en SVG con la paleta de la app. Se animan solo al montarse. */
 
@@ -84,7 +85,7 @@ export function BarChart({ values, labels, label, highlight }: { values: number[
           <g key={i}>
             <rect data-grow x={xx} y={v >= 0 ? zero - h : zero} width={bw * 0.6} height={Math.max(h, 0.5)} rx={5}
               fill={v < 0 ? "rgba(248,113,113,.7)" : i === highlight ? "#3fc1bd" : "rgba(63,193,189,.45)"}>
-              <title>{`${labels[i]}: ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(v)}`}</title>
+              <title>{`${labels[i]}: ${eur2(v)}`}</title>
             </rect>
             <text x={xx + bw * 0.3} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[10.5px]">{labels[i]}</text>
           </g>
@@ -137,7 +138,7 @@ export function Legend({ parts }: { parts: { label: string; value: number; color
         <div key={p.label} className="flex items-center gap-2">
           <i className="size-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
           <span className="truncate">{p.label}</span>
-          <b className="ml-auto font-semibold tabular-nums">{new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(p.value)}</b>
+          <b className="ml-auto font-semibold tabular-nums">{eur2(p.value)}</b>
           <span className="w-11 text-right text-xs text-muted-foreground tabular-nums">{Math.round((Math.max(p.value, 0) / total) * 100)} %</span>
         </div>
       ))}

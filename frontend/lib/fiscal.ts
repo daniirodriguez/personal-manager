@@ -54,11 +54,12 @@ export function quarterRange(year: number, quarter: number) {
 }
 
 // Fecha del calendario de Madrid (AAAA-MM-DD) de una fecha guardada.
+const MADRID_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Madrid",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
 export function madridDateString(value: string | Date) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(value))
+  return MADRID_DAY.format(new Date(value))
 }

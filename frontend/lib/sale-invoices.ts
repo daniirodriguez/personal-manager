@@ -127,8 +127,8 @@ const REGIME_TEXT: Record<string, string> = {
 const EMPTY_DETAIL = /^(-+|os|o\/s|one size|talla única|n\/a)$/i
 const detail = (v: string | null | undefined) => (v && !EMPTY_DETAIL.test(v.trim()) ? v.trim() : "")
 
-const money = (n: number) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n)
+const EUROS = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" })
+const money = (n: number) => EUROS.format(n)
 
 const dateEs = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split("-")

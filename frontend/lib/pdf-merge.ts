@@ -19,7 +19,8 @@ export interface Item {
 }
 
 export const dateEs = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/")
-export const money = (n: number) => new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n)
+const EUROS = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" })
+export const money = (n: number) => EUROS.format(n)
 
 // Helvetica solo sabe escribir caracteres de Europa occidental: el resto se sustituye.
 const safe = (s: string) =>

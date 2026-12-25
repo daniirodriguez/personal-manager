@@ -34,8 +34,9 @@ import { CountUp } from "@/components/count-up"
 import { Dac7Panel } from "@/components/dac7-panel"
 import { notify } from "@/components/feedback"
 
+const EUROS = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 })
 function fmt(n: number) {
-  return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
+  return EUROS.format(n)
 }
 
 

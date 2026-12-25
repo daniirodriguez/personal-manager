@@ -37,7 +37,8 @@ const COLORS = ["#3fc1bd", "#7dd3fc", "#a78bfa", "#fbbf24", "#f472b6", "#4ade80"
 const BROKERS = ["MyInvestor", "Trade Republic", "Kraken Pro"]
 const dateEs = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/")
 const num = (v: string) => Number(v.replace(",", "."))
-const units = (n: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 6 }).format(n)
+const UNITS = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 6 })
+const units = (n: number) => UNITS.format(n)
 
 /** Precio de un activo en una fecha: el último cierre conocido hasta ese día. */
 function priceAt(a: Asset, date: string) {

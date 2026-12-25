@@ -64,11 +64,20 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   return (await res.json()) as T
 }
 
-export const eur = (n: number, decimals = 0) =>
-  new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n)
+// Crear un formateador cuesta mucho más que usarlo: hay uno por número de decimales.
+const EUR_FORMATS = new Map<number, Intl.NumberFormat>()
+export const eur = (n: number, decimals = 0) => {
+  let f = EUR_FORMATS.get(decimals)
+  if (!f) {
+    f = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+    EUR_FORMATS.set(decimals, f)
+  }
+  return f.format(n)
+}
 export const eur2 = (n: number) => eur(n, 2)
 export const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1).replace(".", ",")} %`
-export const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(new Date())
+const MADRID_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" })
+export const todayIso = () => MADRID_DAY.format(new Date())
 export const currentMonth = () => todayIso().slice(0, 7)
 export const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 export const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
