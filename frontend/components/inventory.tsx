@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client"
 
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useDeferredValue } from "react"
+import { startTransition, useState, useEffect, useLayoutEffect, useMemo, useRef, useDeferredValue } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { gsap } from "gsap"
 import { prefersReducedMotion } from "@/lib/motion"
@@ -302,6 +302,17 @@ export function Inventory() {
       return matchSearch && matchStatus && matchPlatform && matchPDateFrom && matchPDateTo && matchSDateFrom && matchSDateTo
     })
   }, [sorted, deferredSearch, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
+
+  // Al entrar se pintan primero las filas que caben en pantalla y, justo después, el resto.
+  const FIRST_ROWS = 30
+  const [allRows, setAllRows] = useState(false)
+  const hasRows = products.length > 0
+  useEffect(() => {
+    if (!hasRows || allRows) return
+    const frame = requestAnimationFrame(() => setTimeout(() => startTransition(() => setAllRows(true)), 0))
+    return () => cancelAnimationFrame(frame)
+  }, [hasRows, allRows])
+  const rows = allRows ? filtered : filtered.slice(0, FIRST_ROWS)
 
   const handleExportWTS = () => {
     // Exporta los productos que estén DISPONIBLE justo al pulsar el botón, ordenados por
@@ -829,7 +840,7 @@ export function Inventory() {
                 {filtered.length === 0 ? (
                   <TableRow><TableCell colSpan={12} className="text-center py-12 text-muted-foreground text-sm">No se encontraron artículos con estos filtros.</TableCell></TableRow>
                 ) : (
-                  filtered.map((item) => (
+                  rows.map((item) => (
                     <InventoryRow key={item.id} item={unconfirmed[item.id] ? { ...item, ...unconfirmed[item.id] } : item} isAdmin={userRole === 'admin'} actions={rowActions} />
                   ))
                 )}
