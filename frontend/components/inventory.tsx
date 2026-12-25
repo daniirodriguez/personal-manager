@@ -627,6 +627,7 @@ export function Inventory() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ [field]: value }),
+          keepalive: true, // ya se ve cambiado: debe llegar aunque se cierre la pestaña
         })
         ok = response.ok
         if (ok) applyConfirmed((list) => list.map((p) => p.id === id ? { ...p, [field]: value } : p))
