@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowRight, Package, Search } from "lucide-react"
 import { gsap } from "gsap"
-import { fetchProductList } from "@/lib/api"
+import { fetchProductList, PRODUCTS_KEY } from "@/lib/api"
+import { peek, sameData } from "@/lib/memory-cache"
 import { cn } from "@/lib/utils"
 import { businessItems, mainItems } from "@/components/nav-items"
 import { prefersReducedMotion } from "@/lib/motion"
@@ -23,9 +24,17 @@ interface Option {
   run: () => void
 }
 
+const toHits = (list: unknown[]): ProductHit[] =>
+  (list as Record<string, unknown>[]).map((p) => ({
+    id: String(p.id),
+    name: String(p.name ?? ""),
+    sku: String(p.sku ?? ""),
+    size: p.size ? String(p.size) : undefined,
+  }))
+
 /**
  * Búsqueda rápida (Ctrl+K o el botón «Buscar»): salta a un producto o a un apartado.
- * Los productos se cargan al abrirla por primera vez.
+ * Al abrirla salen los últimos productos recibidos y se vuelven a pedir por detrás.
  */
 export function CommandPalette() {
   const router = useRouter()
@@ -69,21 +78,22 @@ export function CommandPalette() {
     if (!prefersReducedMotion() && boxRef.current) {
       gsap.fromTo(boxRef.current, { opacity: 0, y: -14, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.38, ease: "back.out(1.6)", clearProps: "transform" })
     }
-    if (products === null) {
-      fetchProductList()
-        .then((list) =>
-          setProducts(
-            (list as Record<string, unknown>[]).map((p) => ({
-              id: String(p.id),
-              name: String(p.name ?? ""),
-              sku: String(p.sku ?? ""),
-              size: p.size ? String(p.size) : undefined,
-            })),
-          ),
-        )
-        .catch(() => setProducts([]))
+    let current = true
+    const known = peek<unknown[]>(PRODUCTS_KEY)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la memoria se mira al abrir
+    setProducts(known && toHits(known))
+    fetchProductList()
+      .then((list) => {
+        const hits = toHits(list)
+        if (current) setProducts((v) => (sameData(v, hits) ? v : hits))
+      })
+      .catch(() => {
+        if (current) setProducts((v) => v ?? [])
+      })
+    return () => {
+      current = false
     }
-  }, [open, products])
+  }, [open])
 
   const close = () => setOpen(false)
 

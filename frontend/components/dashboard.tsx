@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
@@ -9,7 +9,8 @@ import { Calculator, Calendar as CalendarIcon, TrendingDown, ReceiptText, AlertT
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { LoadError } from "@/components/load-error"
-import { describeFetchFailure, fetchProductList } from "@/lib/api"
+import { describeFetchFailure, fetchProductList, PRODUCTS_KEY } from "@/lib/api"
+import { peek, sameData } from "@/lib/memory-cache"
 // Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
 import { ChartConfig, ChartContainer } from "@/components/ui/chart" 
 import { Badge } from "@/components/ui/badge"
@@ -73,7 +74,10 @@ const CustomXAxisTick = ({ x, y, payload, data }: any) => {
 export function Dashboard() {
   // products: solo lo del negocio. Las ventas «No apto» (personales) no cuentan en el
   // resumen, el IVA ni las exportaciones; sí en DAC7, porque las plataformas las informan igual.
-  const [allProducts, setAllProducts] = useState<any[]>([])
+  const [allProducts, setAllProducts] = useState<any[]>(() => peek(PRODUCTS_KEY) ?? [])
+  // Exportar y emitir facturas esperan a los datos actuales: nunca salen de lo recordado.
+  const [fresh, setFresh] = useState(false)
+  const lastLoad = useRef(0)
   const products = useMemo(() => allProducts.filter((p) => !isPersonalSale(p)), [allProducts])
   const [loadError, setLoadError] = useState<string | null>(null)
   
@@ -117,12 +121,16 @@ export function Dashboard() {
   }
 
   const loadProducts = () => {
+    const n = ++lastLoad.current // solo cuenta la última petición
     fetchProductList()
       .then((data) => {
-        setAllProducts(data)
+        if (n !== lastLoad.current) return
+        setAllProducts((prev) => (sameData(prev, data) ? prev : data))
+        setFresh(true)
         setLoadError(null)
       })
       .catch((err) => {
+        if (n !== lastLoad.current) return
         console.error("Error al cargar dashboard:", err)
         setLoadError(describeFetchFailure(err))
         setAllProducts([])
@@ -550,12 +558,12 @@ export function Dashboard() {
                 ))}
               </SelectContent>
             </Select>
-            <Button variant="outline" onClick={handleExport} disabled={exporting || products.length === 0}>
+            <Button variant="outline" onClick={handleExport} disabled={exporting || !fresh || products.length === 0}>
               <Download className="size-4" />
               {exporting ? exportStep || "Generando…" : "Exportar para el gestor"}
             </Button>
             {userRole === "admin" && (
-              <Button variant="outline" onClick={() => setBatchOpen(true)} disabled={products.length === 0}>
+              <Button variant="outline" onClick={() => setBatchOpen(true)} disabled={!fresh || products.length === 0}>
                 <FileText className="size-4" />
                 Emitir facturas ({pendingInvoiceSales(products, Number(ivaYear), Number(ivaQuarter)).length})
               </Button>

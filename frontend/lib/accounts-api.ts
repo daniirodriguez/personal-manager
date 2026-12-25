@@ -1,4 +1,5 @@
 import { apiFetch, describeApiError } from "@/lib/api"
+import { loadAndRemember } from "@/lib/memory-cache"
 import type { ImportPayload } from "@/lib/accounts-import"
 
 export type AccountType = "ENTRADAS" | "AMAZON" | "RAFFLES" | "VENTA" | "OTRA"
@@ -63,7 +64,9 @@ async function call<T>(path: string, init?: RequestInit & { json?: unknown }): P
   return (await res.json()) as T
 }
 
-export const fetchOverview = () => call<Overview>("/accounts")
+export const ACCOUNTS_KEY = "/accounts"
+/** Todo menos los secretos, que se piden de uno en uno y no se recuerdan nunca. */
+export const fetchOverview = () => loadAndRemember(ACCOUNTS_KEY, () => call<Overview>(ACCOUNTS_KEY))
 
 /** Un secreto descifrado (contraseña, número de tarjeta, CVV, PIN o PUK). */
 export async function fetchSecret(kind: SecretKind, id: string, field: SecretField): Promise<string> {

@@ -9,33 +9,48 @@ import { useUserRole } from "@/components/auth-guard"
 import { CountUp } from "@/components/count-up"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
-import { fetchProductList } from "@/lib/api"
+import { fetchProductList, PRODUCTS_KEY } from "@/lib/api"
+import { peek, sameData } from "@/lib/memory-cache"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { Donut, Legend, LineChart } from "@/components/money/charts"
-import { api, currentMonth, debtLeft, eur2, MONTH_NAMES, MONTHS, pct, type FinanceOverview, type WealthOverview } from "@/lib/money-api"
+import { currentMonth, debtLeft, eur2, fetchFinance, fetchWealth, financeKey, WEALTH_KEY, MONTH_NAMES, MONTHS, pct, type FinanceOverview, type WealthOverview } from "@/lib/money-api"
 
 type Product = Parameters<typeof calculateSaleTax>[0] & { status?: string; sellDate?: string | null; purchaseDate?: string | null }
 
+/** Lo último recibido, solo si están las tres partes: nunca se pinta un resumen a medias. */
+function remembered() {
+  const wealth = peek<WealthOverview>(WEALTH_KEY)
+  const finance = peek<FinanceOverview>(financeKey(currentMonth()))
+  const products = peek<Product[]>(PRODUCTS_KEY)
+  return wealth && finance && products ? { wealth, finance, products } : null
+}
+
 export function HomePage() {
   const role = useUserRole()
-  const [wealth, setWealth] = useState<WealthOverview | null>(null)
-  const [finance, setFinance] = useState<FinanceOverview | null>(null)
-  const [products, setProducts] = useState<Product[] | null>(null)
+  const [start] = useState(remembered)
+  const [wealth, setWealth] = useState<WealthOverview | null>(start?.wealth ?? null)
+  const [finance, setFinance] = useState<FinanceOverview | null>(start?.finance ?? null)
+  const [products, setProducts] = useState<Product[] | null>(start?.products ?? null)
   const [error, setError] = useState<string | null>(null)
   const [range, setRange] = useState<"meses" | "años">("meses")
   const rootRef = useRef<HTMLDivElement>(null)
-  const animated = useRef(false)
+  const animated = useRef(start !== null) // lo recordado aparece ya puesto, sin entrada
+  const lastLoad = useRef(0)
   const month = currentMonth()
 
   const load = useCallback(() => {
-    Promise.all([api<WealthOverview>("/wealth"), api<FinanceOverview>(`/finance?month=${month}`), fetchProductList()])
+    const n = ++lastLoad.current // solo cuenta la última petición
+    Promise.all([fetchWealth(), fetchFinance(month), fetchProductList()])
       .then(([w, f, p]) => {
-        setWealth(w)
-        setFinance(f)
-        setProducts(p as Product[])
+        if (n !== lastLoad.current) return
+        setWealth((v) => (sameData(v, w) ? v : w))
+        setFinance((v) => (sameData(v, f) ? v : f))
+        setProducts((v) => (sameData(v, p) ? v : (p as Product[])))
         setError(null)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se ha podido cargar el resumen."))
+      .catch((e: unknown) => {
+        if (n === lastLoad.current) setError(e instanceof Error ? e.message : "No se ha podido cargar el resumen.")
+      })
   }, [month])
   useEffect(() => {
     if (role === "admin") load()

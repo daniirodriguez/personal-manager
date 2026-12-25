@@ -10,8 +10,9 @@ import { useUserRole } from "@/components/auth-guard"
 import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
+import { peek, sameData } from "@/lib/memory-cache"
 import { AccountsImporter, readAccountsWorkbook, type ImportPayload } from "@/lib/accounts-import"
-import { deleteItem, updateItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
+import { ACCOUNTS_KEY, deleteItem, updateItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
 import { CopyField, SecretFieldView } from "@/components/accounts/copy-field"
 import { AccountFormDialog, type FormTarget } from "@/components/accounts/account-forms"
 
@@ -36,7 +37,7 @@ function expiresSoon(expiry: string | null) {
 
 export function AccountsPage() {
   const role = useUserRole()
-  const [data, setData] = useState<Overview | null>(null)
+  const [data, setData] = useState<Overview | null>(() => peek(ACCOUNTS_KEY))
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<View>("cuentas")
   const [type, setType] = useState<"Todas" | AccountType>("Todas")
@@ -45,15 +46,25 @@ export function AccountsPage() {
   const [form, setForm] = useState<FormTarget | null>(null)
   const [importing, setImporting] = useState<ImportPayload | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const animated = useRef(false)
+  const animated = useRef(data !== null) // lo recordado aparece ya puesto, sin entrada
+  const lastLoad = useRef(0)
+  const loading = useRef(false)
 
   const load = useCallback(() => {
+    const n = ++lastLoad.current // solo cuenta la última petición
+    loading.current = true
     fetchOverview()
       .then((d) => {
-        setData(d)
+        if (n !== lastLoad.current) return
+        loading.current = false
+        setData((v) => (sameData(v, d) ? v : d))
         setError(null)
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "No se han podido cargar las cuentas."))
+      .catch((err: unknown) => {
+        if (n !== lastLoad.current) return
+        loading.current = false
+        setError(err instanceof Error ? err.message : "No se han podido cargar las cuentas.")
+      })
   }, [])
   useEffect(() => {
     if (role === "admin") load()
@@ -99,6 +110,9 @@ export function AccountsPage() {
     const next = !account.goodQueue
     const patch = (value: boolean) =>
       setData((d) => (d ? { ...d, accounts: d.accounts.map((a) => (a.id === account.id ? { ...a, goodQueue: value } : a)) } : d))
+    // Una carga pedida antes de marcar traería el valor viejo: se descarta y se repite al acabar.
+    const interrupted = loading.current
+    lastLoad.current++
     patch(next)
     try {
       await updateItem("items", account.id, { goodQueue: next })
@@ -106,6 +120,7 @@ export function AccountsPage() {
       patch(!next)
       notify(`No se ha guardado.\n${err instanceof Error ? err.message : ""}`, "error")
     }
+    if (interrupted) load()
   }
 
   const removeSection = async (section: Section, count: number) => {

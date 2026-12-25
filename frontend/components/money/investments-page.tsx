@@ -12,11 +12,16 @@ import { notify, confirmAction } from "@/components/feedback"
 import { CountUp } from "@/components/count-up"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
+import { peek, sameData } from "@/lib/memory-cache"
 import { Donut, Legend, LineChart, Spark } from "@/components/money/charts"
 import { FormModal, fieldLabel, fieldSelect } from "@/components/money/modal"
 import {
   api,
   eur2,
+  fetchInflation,
+  fetchInvestments,
+  INFLATION_KEY,
+  INVESTMENTS_KEY,
   KIND_LABELS,
   pct,
   positionOf,
@@ -64,29 +69,34 @@ type Dialog = { kind: "asset"; item?: Asset } | { kind: "tx"; asset: Asset; item
 
 export function InvestmentsPage() {
   const role = useUserRole()
-  const [assets, setAssets] = useState<Asset[] | null>(null)
+  const [assets, setAssets] = useState<Asset[] | null>(() => peek(INVESTMENTS_KEY))
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [groupBy, setGroupBy] = useState<"broker" | "kind">("broker")
-  const [inflation, setInflation] = useState<Inflation | null>(null)
+  const [inflation, setInflation] = useState<Inflation | null>(() => peek(INFLATION_KEY))
   const rootRef = useRef<HTMLDivElement>(null)
-  const animated = useRef(false)
+  const animated = useRef(assets !== null) // lo recordado aparece ya puesto, sin entrada
+  const lastLoad = useRef(0)
 
   const load = useCallback(() => {
-    api<Asset[]>("/investments")
+    const n = ++lastLoad.current // solo cuenta la última petición
+    fetchInvestments()
       .then((d) => {
-        setAssets(d)
+        if (n !== lastLoad.current) return
+        setAssets((v) => (sameData(v, d) ? v : d))
         setError(null)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se han podido cargar las inversiones."))
+      .catch((e: unknown) => {
+        if (n === lastLoad.current) setError(e instanceof Error ? e.message : "No se han podido cargar las inversiones.")
+      })
   }, [])
   useEffect(() => {
     if (role === "admin") load()
   }, [role, load])
   // IPCA de España para la ganancia real. Si no llega, simplemente no se muestra.
   useEffect(() => {
-    if (role === "admin") api<Inflation>("/investments/inflation").then(setInflation).catch(() => setInflation(null))
+    if (role === "admin") fetchInflation().then((d) => setInflation((v) => (sameData(v, d) ? v : d))).catch(() => setInflation(null))
   }, [role])
   const factor = useMemo(() => inflationFactor(inflation), [inflation])
 

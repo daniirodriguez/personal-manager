@@ -1,4 +1,5 @@
 import { apiFetch, describeApiError } from "@/lib/api"
+import { loadAndRemember } from "@/lib/memory-cache"
 
 /* Finanzas, inversiones y patrimonio: tipos y llamadas a la API (solo administrador). */
 
@@ -63,6 +64,16 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   if (!res.ok) throw await errorOf(res)
   return (await res.json()) as T
 }
+
+// Lecturas de pantallas completas: siempre se piden, y lo último recibido se recuerda (memory-cache).
+export const WEALTH_KEY = "/wealth"
+export const INVESTMENTS_KEY = "/investments"
+export const INFLATION_KEY = "/investments/inflation"
+export const financeKey = (month: string) => `/finance?month=${month}`
+export const fetchWealth = () => loadAndRemember(WEALTH_KEY, () => api<WealthOverview>(WEALTH_KEY))
+export const fetchFinance = (month: string) => loadAndRemember(financeKey(month), () => api<FinanceOverview>(financeKey(month)))
+export const fetchInvestments = () => loadAndRemember(INVESTMENTS_KEY, () => api<Asset[]>(INVESTMENTS_KEY))
+export const fetchInflation = () => loadAndRemember(INFLATION_KEY, () => api<Inflation>(INFLATION_KEY))
 
 // Crear un formateador cuesta mucho más que usarlo: hay uno por número de decimales.
 const EUR_FORMATS = new Map<number, Intl.NumberFormat>()

@@ -10,6 +10,7 @@ import { useUserRole } from "@/components/auth-guard"
 import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
+import { peek, sameData } from "@/lib/memory-cache"
 import { BarChart } from "@/components/money/charts"
 import { FormModal, fieldLabel, fieldSelect } from "@/components/money/modal"
 import { readMoneyWorkbook, type MoneyImport } from "@/lib/money-import"
@@ -20,6 +21,8 @@ import {
   currentMonth,
   debtLeft,
   eur2,
+  fetchFinance,
+  financeKey,
   MONTH_NAMES,
   MONTHS,
   todayIso,
@@ -51,26 +54,46 @@ const dateEs = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/")
 export function FinancePage() {
   const role = useUserRole()
   const [month, setMonth] = useState(currentMonth)
-  const [data, setData] = useState<FinanceOverview | null>(null)
+  const [loaded, setLoaded] = useState<FinanceOverview | null>(() => peek(financeKey(month)))
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [importing, setImporting] = useState<MoneyImport | null>(null)
   const [trackingOpen, setTrackingOpen] = useState(false)
   const [notesFor, setNotesFor] = useState<FinAccount | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const animated = useRef(false)
+  const animated = useRef(loaded !== null) // lo recordado aparece ya puesto, sin entrada
+  const lastLoad = useRef(0)
+  const shownMonth = useRef(month) // el mes en pantalla, aunque quien recargue empezara en otro
+
+  // Mientras llega otro mes: cuentas, categorías y deudas son las mismas en todos;
+  // las anotaciones (y los totales de otro año) se vacían para no mezclar meses.
+  const data = useMemo<FinanceOverview | null>(() => {
+    if (!loaded || loaded.month === month) return loaded
+    return { ...loaded, month, entries: [], months: loaded.month.slice(0, 4) === month.slice(0, 4) ? loaded.months : [] }
+  }, [loaded, month])
 
   const load = useCallback(() => {
-    api<FinanceOverview>(`/finance?month=${month}`)
+    const n = ++lastLoad.current // una respuesta tardía de otro mes no cuenta
+    fetchFinance(shownMonth.current)
       .then((d) => {
-        setData(d)
+        if (n !== lastLoad.current) return
+        setLoaded((v) => (sameData(v, d) ? v : d))
         setError(null)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se han podido cargar las finanzas."))
-  }, [month])
+      .catch((e: unknown) => {
+        if (n === lastLoad.current) setError(e instanceof Error ? e.message : "No se han podido cargar las finanzas.")
+      })
+  }, [])
+  const goMonth = (d: number) => {
+    const next = shiftMonth(shownMonth.current, d)
+    shownMonth.current = next
+    const known = peek<FinanceOverview>(financeKey(next))
+    if (known) setLoaded(known)
+    setMonth(next)
+  }
   useEffect(() => {
     if (role === "admin") load()
-  }, [role, load])
+  }, [role, load, month])
 
   // Entrada escalonada y barras que se llenan: solo la primera vez.
   useEffect(() => {
@@ -158,9 +181,9 @@ export function FinancePage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="glass flex items-center gap-1 rounded-full p-1">
-            <button type="button" aria-label="Mes anterior" onClick={() => setMonth((v) => shiftMonth(v, -1))} className="grid size-8 place-items-center rounded-full hover:bg-accent"><ChevronLeft className="size-4" /></button>
+            <button type="button" aria-label="Mes anterior" onClick={() => goMonth(-1)} className="grid size-8 place-items-center rounded-full hover:bg-accent"><ChevronLeft className="size-4" /></button>
             <span className="min-w-32 text-center text-sm font-semibold capitalize">{monthLabel}</span>
-            <button type="button" aria-label="Mes siguiente" onClick={() => setMonth((v) => shiftMonth(v, 1))} className="grid size-8 place-items-center rounded-full hover:bg-accent"><ChevronRight className="size-4" /></button>
+            <button type="button" aria-label="Mes siguiente" onClick={() => goMonth(1)} className="grid size-8 place-items-center rounded-full hover:bg-accent"><ChevronRight className="size-4" /></button>
           </div>
           <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-border px-4 text-sm font-medium hover:bg-accent">
             <FileUp className="size-4" /> Importar de Excel
