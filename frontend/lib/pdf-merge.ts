@@ -65,8 +65,49 @@ async function toJpeg(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer())
 }
 
+/** PDF protegido (cifrado): se puede abrir y leer, pero no copiar sus páginas tal cual. */
+function isEncryptedPdf(bytes: Uint8Array) {
+  return /\/Encrypt[\s<\/]/.test(new TextDecoder("latin1").decode(bytes))
+}
+
+/**
+ * Dibuja cada página de un PDF protegido como imagen y la añade. pdf-lib no
+ * descifra (las páginas saldrían en blanco); pdf.js sí, como cualquier visor.
+ */
+async function appendAsImages(out: PDFDocument, bytes: Uint8Array): Promise<number> {
+  const pdfjs = await import("pdfjs-dist")
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString()
+  }
+  const task = pdfjs.getDocument({ data: bytes.slice() })
+  const doc = await task.promise
+  try {
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n)
+      const size = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: 2 }) // el doble de resolución, para que se lea bien
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      const ctx = canvas.getContext("2d")!
+      ctx.fillStyle = "#ffffff"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise
+      const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.88))
+      if (!blob) throw new Error("no se ha podido dibujar la página")
+      const image = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()))
+      const outPage = out.addPage([size.width, size.height])
+      outPage.drawImage(image, { x: 0, y: 0, width: size.width, height: size.height })
+    }
+    return doc.numPages
+  } finally {
+    await task.destroy()
+  }
+}
+
 /** Añade un documento al PDF y devuelve cuántas páginas ocupa. */
 async function append(out: PDFDocument, bytes: Uint8Array): Promise<number> {
+  if (isPdf(bytes) && isEncryptedPdf(bytes)) return appendAsImages(out, bytes)
   if (isPdf(bytes)) {
     const src = await PDFDocument.load(bytes, { ignoreEncryption: true })
     const pages = await out.copyPages(src, src.getPageIndices())
