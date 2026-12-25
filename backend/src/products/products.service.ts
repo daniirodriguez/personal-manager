@@ -133,15 +133,19 @@ export class ProductsService {
   }
 
   async update(id: string, updateProductDto: UpdateProductDto) {
-    const current = await this.prisma.product.findUnique({
-      where: { id },
-    });
+    const [current, ownInvoice] = await Promise.all([
+      this.prisma.product.findUnique({ where: { id } }),
+      this.prisma.saleInvoice.findFirst({
+        where: { productId: id },
+        select: { fullNumber: true },
+      }),
+    ]);
 
     if (!current) {
       throw new BadRequestException('El producto no existe.');
     }
 
-    await this.assertInvoiceAllowsUpdate(id, current, updateProductDto);
+    await this.assertInvoiceAllowsUpdate(current, ownInvoice, updateProductDto);
 
     const { receivedDate, returnWindowDays, returnEligible, ...productData } =
       updateProductDto;
@@ -254,16 +258,13 @@ export class ProductsService {
    * envía todos los campos al guardar.
    */
   private async assertInvoiceAllowsUpdate(
-    id: string,
     current: Product,
+    ownInvoice: { fullNumber: string } | null,
     dto: UpdateProductDto,
   ) {
     // Su propia factura o la factura en la que está incluido.
     const invoice =
-      (await this.prisma.saleInvoice.findFirst({
-        where: { productId: id },
-        select: { fullNumber: true },
-      })) ??
+      ownInvoice ??
       (current.invoiceLinkId
         ? await this.prisma.saleInvoice.findUnique({
             where: { id: current.invoiceLinkId },
