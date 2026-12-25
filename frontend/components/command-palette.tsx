@@ -81,7 +81,7 @@ export function CommandPalette() {
     let current = true
     const known = peek<unknown[]>(PRODUCTS_KEY)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- la memoria se mira al abrir
-    setProducts(known && toHits(known))
+    if (known) setProducts(toHits(known))
     fetchProductList()
       .then((list) => {
         const hits = toHits(list)

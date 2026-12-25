@@ -47,7 +47,7 @@ export const ItemSheet = memo(function ItemSheet({
   open: boolean; 
   onOpenChange: (open: boolean) => void; 
   onSaved?: (saved?: any[]) => void; // con lo que ha devuelto el servidor, si se ha guardado la ficha
-  beforeSave?: (id: string) => Promise<void> | undefined; // lo que quede por guardar de ese artículo
+  beforeSave?: (id: string) => Promise<boolean | undefined> | undefined; // espera lo pendiente; devuelve el «Pagado» no aceptado
   revertedPaid?: { id: string; isPaid: boolean } | null; // «Pagado» que el servidor no aceptó
   userRole?: string; // 👈 Tipado del rol
 }) {
@@ -440,7 +440,9 @@ export const ItemSheet = memo(function ItemSheet({
       bodyData.invoiceRequest = hasPurchaseInvoice ? null : formData.invoiceRequest || null
       bodyData.invoiceRequestNote = hasPurchaseInvoice || !formData.invoiceRequest ? null : formData.invoiceRequestNote.trim() || null
 
-      if (isEditing) await beforeSave?.(item.id)
+      // Si el servidor no aceptó el «Pagado» pulsado en la lista, tampoco se guarda desde aquí.
+      const revertedTo = isEditing ? await beforeSave?.(item.id) : undefined
+      if (revertedTo !== undefined) bodyData.isPaid = revertedTo
       const res = await apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },

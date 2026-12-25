@@ -11,6 +11,7 @@ import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { peek, sameData } from "@/lib/memory-cache"
+import { useRememberedView } from "@/lib/use-remembered-view"
 import { BarChart } from "@/components/money/charts"
 import { FormModal, fieldLabel, fieldSelect } from "@/components/money/modal"
 import { readMoneyWorkbook, type MoneyImport } from "@/lib/money-import"
@@ -62,6 +63,7 @@ export function FinancePage() {
   const [notesFor, setNotesFor] = useState<FinAccount | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const animated = useRef(data !== null) // lo recordado aparece ya puesto, sin entrada
+  const { waiting, settle } = useRememberedView(data !== null)
   const lastLoad = useRef(0)
   const shownMonth = useRef(month) // el mes en pantalla, aunque quien recargue empezara en otro
 
@@ -72,16 +74,17 @@ export function FinancePage() {
         if (n !== lastLoad.current) return
         setData((v) => (sameData(v, d) ? v : d))
         setError(null)
+        settle()
       })
       .catch((e: unknown) => {
-        if (n === lastLoad.current) setError(e instanceof Error ? e.message : "No se han podido cargar las finanzas.")
+        if (n !== lastLoad.current) return
+        if (settle()) setData(null) // sin datos actuales no se queda lo recordado
+        setError(e instanceof Error ? e.message : "No se han podido cargar las finanzas.")
       })
-  }, [])
+  }, [settle])
   const goMonth = (d: number) => {
     const next = shiftMonth(shownMonth.current, d)
     shownMonth.current = next
-    const known = peek<FinanceOverview>(financeKey(next))
-    if (known) setData(known)
     setMonth(next)
   }
   useEffect(() => {
@@ -164,7 +167,7 @@ export function FinancePage() {
   }
 
   return (
-    <div ref={rootRef} className="flex flex-col gap-5">
+    <div ref={rootRef} inert={waiting} className="flex flex-col gap-5">
       {error && <LoadError message={error} onRetry={load} />}
 
       <div className="flex flex-wrap items-end justify-between gap-3">

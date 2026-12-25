@@ -129,6 +129,7 @@ export function Inventory() {
   const mounted = useRef(false)
   const lastLoad = useRef(0)
   const savedChanges = useRef(0)
+  const listAt = useRef(0) // cuándo se pidió la lista: confirmar un cambio no la hace más nueva
 
   const showProducts = (list: any[]) => {
     productsRef.current = list
@@ -140,12 +141,14 @@ export function Inventory() {
     savedChanges.current++
     if (!mounted.current || !listReady.current) return
     showProducts(change(productsRef.current))
-    remember(PRODUCTS_KEY, productsRef.current)
+    if (!listAt.current) return
+    remember(PRODUCTS_KEY, productsRef.current, listAt.current)
   }
 
   const fetchProducts = () => {
     const load = ++lastLoad.current
     const changesBefore = savedChanges.current
+    const askedAt = Date.now()
     const outdated = () => !mounted.current || load !== lastLoad.current
     fetchProductList()
       .then((data) => {
@@ -153,6 +156,7 @@ export function Inventory() {
         // Se guardó algo mientras llegaba: esta lista puede ser anterior a eso.
         if (changesBefore !== savedChanges.current) return fetchProducts()
         listReady.current = true
+        listAt.current = askedAt
         showProducts(keepUnchanged(productsRef.current, data))
         setLoadError(null)
         setLoaded(true)
@@ -161,6 +165,7 @@ export function Inventory() {
         if (outdated()) return
         console.error("Error al cargar datos:", err)
         listReady.current = false
+        waitingAction.current = null
         setLoadError(describeFetchFailure(err))
         showProducts([])
       })
@@ -605,7 +610,7 @@ export function Inventory() {
   // `wanted` es lo pulsado y aún sin confirmar; en la tabla va por encima de la
   // lista del servidor, así que al fallar basta con quitarlo.
   const wanted = useRef(new Map<string, { isPaid?: boolean; isCollected?: boolean }>())
-  const sending = useRef(new Map<string, Promise<void>>())
+  const sending = useRef(new Map<string, Promise<boolean | undefined>>())
   const [unconfirmed, setUnconfirmed] = useState<Record<string, { isPaid?: boolean; isCollected?: boolean }>>({})
   const [revertedPaid, setRevertedPaid] = useState<{ id: string; isPaid: boolean } | null>(null)
 
@@ -615,12 +620,13 @@ export function Inventory() {
     setUnconfirmed(Object.fromEntries(wanted.current))
   }
 
-  // De una en una para cada artículo, en el orden en que se pulsaron.
-  const sendWanted = async (id: string) => {
-    let field: "isPaid" | "isCollected" | undefined
-    while ((field = Object.keys(wanted.current.get(id) ?? {})[0])) {
-      const value = wanted.current.get(id)[field]
-      const action = field === "isPaid" ? "actualizar el pago" : "actualizar el cobro"
+  // De una en una para cada casilla, en el orden en que se pulsó. Devuelve el valor
+  // de «Pagado» que queda si el servidor no lo acepta.
+  const sendWanted = async (id: string, field: "isPaid" | "isCollected"): Promise<boolean | undefined> => {
+    const action = field === "isPaid" ? "actualizar el pago" : "actualizar el cobro"
+    let reverted: boolean | undefined
+    let value: boolean | undefined
+    while ((value = wanted.current.get(id)?.[field]) !== undefined) {
       let ok = false
       try {
         const response = await apiFetch(`/products/${id}`, {
@@ -640,23 +646,52 @@ export function Inventory() {
       const rest = { ...wanted.current.get(id) }
       if (!ok || rest[field] === value) delete rest[field]
       setWanted(id, rest)
+      reverted = undefined
       if (!ok && field === "isPaid") {
         const current = productsRef.current.find((p) => p.id === id)
-        if (current) setRevertedPaid({ id, isPaid: current.isPaid })
+        if (current) {
+          reverted = current.isPaid
+          setRevertedPaid({ id, isPaid: current.isPaid })
+        }
       }
     }
+    return reverted
   }
 
   // Lo que haya pendiente de ese artículo; cualquier otro cambio suyo espera a que acabe.
-  const settled = (id: string) => sending.current.get(id)
+  const settled = (id: string) => {
+    const paid = sending.current.get(`${id}:isPaid`)
+    const collected = sending.current.get(`${id}:isCollected`)
+    if (paid || collected) return Promise.all([paid, collected]).then(([reverted]) => reverted)
+  }
 
   const toggleField = (id: string, field: "isPaid" | "isCollected", value: boolean, e: React.MouseEvent) => {
     if (userRole !== 'admin') return
+    const key = `${id}:${field}`
     // El segundo clic de un doble clic no deshace el primero.
-    if (e.detail > 1 && settled(id)) return
+    if (e.detail > 1 && sending.current.has(key)) return
     setWanted(id, { ...wanted.current.get(id), [field]: value })
-    if (!settled(id)) sending.current.set(id, sendWanted(id).finally(() => sending.current.delete(id)))
+    if (!sending.current.has(key)) sending.current.set(key, sendWanted(id, field).finally(() => sending.current.delete(key)))
   }
+
+  // Lo recordado sirve para mirar, no para actuar: si la lista aún está llegando,
+  // lo pulsado se hace al llegar y con los datos nuevos del artículo.
+  const waitingAction = useRef<(() => void) | null>(null)
+  const whenLoaded = (run: () => void) => {
+    if (loaded) run()
+    else waitingAction.current = run
+  }
+  const withFresh = (id: string, run: (item: any) => void) =>
+    whenLoaded(() => {
+      const item = productsRef.current.find((p) => p.id === id)
+      if (item) run(item)
+    })
+  useEffect(() => {
+    if (!loaded) return
+    const run = waitingAction.current
+    waitingAction.current = null
+    run?.()
+  }, [loaded])
 
   const handleRowClick = (item: any) => {
     setSelectedItem(item)
@@ -665,20 +700,22 @@ export function Inventory() {
 
   // Las filas reciben siempre el mismo objeto (así no se repintan) y este llama
   // a las funciones del último pintado, que ven los datos actuales.
-  const latest = useRef<RowActions & { saved: (saved?: any[]) => void }>(null!)
+  const latest = useRef<RowActions & { saved: (saved?: any[]) => void; settled: typeof settled; exportWts: () => void }>(null!)
   useLayoutEffect(() => {
     latest.current = {
       saved: applySaved,
-      open: handleRowClick,
+      settled,
+      exportWts: handleExportWTS,
+      open: (item) => withFresh(item.id, handleRowClick),
       setPaid: (id, isPaid, e) => toggleField(id, 'isPaid', isPaid, e),
       setCollected: (id, isCollected, e) => toggleField(id, 'isCollected', isCollected, e),
-      refund: handleRefundReceived,
-      sell: handleOpenSellModal,
-      shipped: handleOpenEnviadoModal,
-      closeSale: handleOpenCobradoModal,
-      undoSale: handleUndoSell,
+      refund: (item, e) => { e.stopPropagation(); withFresh(item.id, (it) => handleRefundReceived(it, e)) },
+      sell: (item, e) => { e.stopPropagation(); withFresh(item.id, (it) => handleOpenSellModal(it, e)) },
+      shipped: (item, e) => { e.stopPropagation(); withFresh(item.id, (it) => handleOpenEnviadoModal(it, e)) },
+      closeSale: (item, e) => { e.stopPropagation(); withFresh(item.id, (it) => handleOpenCobradoModal(it, e)) },
+      undoSale: (id, e) => { e.stopPropagation(); withFresh(id, () => handleUndoSell(id, e)) },
       viewInvoice: openInvoicePreview,
-      remove: handleDelete,
+      remove: (id, e) => { e.stopPropagation(); withFresh(id, () => handleDelete(id, e)) },
     }
   })
   const [rowActions] = useState<RowActions>(() => ({
@@ -694,7 +731,7 @@ export function Inventory() {
     remove: (id, e) => latest.current.remove(id, e),
   }))
   const [handleSaved] = useState(() => (saved?: any[]) => latest.current.saved(saved))
-  const [waitForPending] = useState(() => (id: string) => sending.current.get(id))
+  const [waitForPending] = useState(() => (id: string) => latest.current.settled(id))
 
   return (
     <TooltipProvider>
@@ -742,7 +779,7 @@ export function Inventory() {
             size="sm"
             variant="outline"
             className="h-9 gap-2 text-sm"
-            onClick={handleExportWTS}
+            onClick={() => whenLoaded(() => latest.current.exportWts())}
             title="Descargar CSV con los productos disponibles"
           >
             Lista WTS

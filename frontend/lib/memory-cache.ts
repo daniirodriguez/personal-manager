@@ -46,9 +46,9 @@ export function peek<T>(key: string): T | null {
   return hit.data as T
 }
 
-/** Guarda datos que ya se sabe que son los actuales. */
-export function remember(key: string, data: unknown) {
-  store.set(key, { data, at: Date.now() })
+/** Guarda datos que ya se sabe que son los actuales; `at`, cuándo se pidieron. */
+export function remember(key: string, data: unknown, at = Date.now()) {
+  store.set(key, { data, at })
 }
 
 /** Pide los datos y los recuerda, salvo que entretanto se haya cambiado algo o de usuario. */

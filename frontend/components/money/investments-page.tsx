@@ -13,6 +13,7 @@ import { CountUp } from "@/components/count-up"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { peek, sameData } from "@/lib/memory-cache"
+import { useRememberedView } from "@/lib/use-remembered-view"
 import { Donut, Legend, LineChart, Spark } from "@/components/money/charts"
 import { FormModal, fieldLabel, fieldSelect } from "@/components/money/modal"
 import {
@@ -77,6 +78,7 @@ export function InvestmentsPage() {
   const [inflation, setInflation] = useState<Inflation | null>(() => peek(INFLATION_KEY))
   const rootRef = useRef<HTMLDivElement>(null)
   const animated = useRef(assets !== null) // lo recordado aparece ya puesto, sin entrada
+  const { waiting, settle } = useRememberedView(assets !== null)
   const lastLoad = useRef(0)
 
   const load = useCallback(() => {
@@ -86,11 +88,14 @@ export function InvestmentsPage() {
         if (n !== lastLoad.current) return
         setAssets((v) => (sameData(v, d) ? v : d))
         setError(null)
+        settle()
       })
       .catch((e: unknown) => {
-        if (n === lastLoad.current) setError(e instanceof Error ? e.message : "No se han podido cargar las inversiones.")
+        if (n !== lastLoad.current) return
+        if (settle()) setAssets(null) // sin datos actuales no se queda lo recordado
+        setError(e instanceof Error ? e.message : "No se han podido cargar las inversiones.")
       })
-  }, [])
+  }, [settle])
   useEffect(() => {
     if (role === "admin") load()
   }, [role, load])
@@ -188,7 +193,7 @@ export function InvestmentsPage() {
   }
 
   return (
-    <div ref={rootRef} className="flex flex-col gap-5">
+    <div ref={rootRef} inert={waiting} className="flex flex-col gap-5">
       {error && <LoadError message={error} onRetry={load} />}
 
       <div className="flex flex-wrap items-end justify-between gap-3">

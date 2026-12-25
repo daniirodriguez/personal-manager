@@ -11,6 +11,7 @@ import { notify, confirmAction } from "@/components/feedback"
 import { cn } from "@/lib/utils"
 import { prefersReducedMotion } from "@/lib/motion"
 import { peek, sameData } from "@/lib/memory-cache"
+import { useRememberedView } from "@/lib/use-remembered-view"
 import { AccountsImporter, readAccountsWorkbook, type ImportPayload } from "@/lib/accounts-import"
 import { ACCOUNTS_KEY, deleteItem, updateItem, fetchOverview, importAccounts, STATUS_LABELS, TYPE_LABELS, type Account, type AccountType, type Overview, type Section } from "@/lib/accounts-api"
 import { CopyField, SecretFieldView } from "@/components/accounts/copy-field"
@@ -47,6 +48,7 @@ export function AccountsPage() {
   const [importing, setImporting] = useState<ImportPayload | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const animated = useRef(data !== null) // lo recordado aparece ya puesto, sin entrada
+  const { waiting, settle } = useRememberedView(data !== null)
   const lastLoad = useRef(0)
   const loading = useRef(false)
 
@@ -59,13 +61,15 @@ export function AccountsPage() {
         loading.current = false
         setData((v) => (sameData(v, d) ? v : d))
         setError(null)
+        settle()
       })
       .catch((err: unknown) => {
         if (n !== lastLoad.current) return
         loading.current = false
+        if (settle()) setData(null) // sin datos actuales no se queda lo recordado
         setError(err instanceof Error ? err.message : "No se han podido cargar las cuentas.")
       })
-  }, [])
+  }, [settle])
   useEffect(() => {
     if (role === "admin") load()
   }, [role, load])
@@ -188,7 +192,7 @@ export function AccountsPage() {
   const td = "px-4 py-2.5 whitespace-nowrap"
 
   return (
-    <div className="flex flex-col gap-5">
+    <div inert={waiting} className="flex flex-col gap-5">
       {error && <LoadError message={error} onRetry={load} />}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
