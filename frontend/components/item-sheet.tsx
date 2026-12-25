@@ -38,12 +38,16 @@ export function ItemSheet({
   open, 
   onOpenChange, 
   onSaved,
+  beforeSave,
+  revertedPaid,
   userRole = 'guest' // 👈 Recibimos el rol desde el componente padre
 }: { 
   item: any; 
   open: boolean; 
   onOpenChange: (open: boolean) => void; 
   onSaved?: () => void;
+  beforeSave?: (id: string) => Promise<void> | undefined; // lo que quede por guardar de ese artículo
+  revertedPaid?: { id: string; isPaid: boolean } | null; // «Pagado» que el servidor no aceptó
   userRole?: string; // 👈 Tipado del rol
 }) {
   const isEditing = !!item?.id
@@ -189,6 +193,13 @@ export function ItemSheet({
       setLinkedSaleOverride(undefined)
     }
   }, [item, open])
+
+  // La ficha se abrió con un «Pagado» aún sin guardar y ha fallado: vuelve a como estaba.
+  const [seenReverted, setSeenReverted] = useState(revertedPaid)
+  if (revertedPaid !== seenReverted) {
+    setSeenReverted(revertedPaid)
+    if (open && revertedPaid && revertedPaid.id === item?.id) setFormData((prev) => ({ ...prev, isPaid: revertedPaid.isPaid }))
+  }
 
   const showSellFields = !["DISPONIBLE", "RESERVA", "DEVOLUCION"].includes(formData.status)
 
@@ -428,6 +439,7 @@ export function ItemSheet({
       bodyData.invoiceRequest = hasPurchaseInvoice ? null : formData.invoiceRequest || null
       bodyData.invoiceRequestNote = hasPurchaseInvoice || !formData.invoiceRequest ? null : formData.invoiceRequestNote.trim() || null
 
+      if (isEditing) await beforeSave?.(item.id)
       const res = await apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -480,6 +492,7 @@ export function ItemSheet({
     const amount = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(item.purchasePrice) || 0)
     if (!(await confirmAction({ title: "Reembolso recibido", message: `¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`, confirmLabel: "Sí, cerrar devolución", destructive: true }))) return
     try {
+      await beforeSave?.(item.id)
       const res = await apiFetch(`/products/${item.id}`, { method: "DELETE" })
       if (res.ok) {
         onOpenChange(false)

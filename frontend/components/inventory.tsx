@@ -7,7 +7,8 @@ import { gsap } from "gsap"
 import { prefersReducedMotion } from "@/lib/motion"
 import { useUserRole } from "@/components/auth-guard"
 import { LoadError } from "@/components/load-error"
-import { apiFetch, describeApiError, describeFetchFailure, fetchProductList } from "@/lib/api"
+import { apiFetch, describeApiError, describeFetchFailure, fetchProductList, PRODUCTS_KEY } from "@/lib/api"
+import { remember } from "@/lib/memory-cache"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl } from "@/lib/invoices"
 import { Input } from "@/components/ui/input"
@@ -109,21 +110,55 @@ export function Inventory() {
     }
   }
 
+  // La lista confirmada por el servidor va también en una referencia, para que
+  // las respuestas que llegan seguidas partan siempre de la última.
+  const productsRef = useRef<any[]>(products)
+  const listReady = useRef(false)
+  const mounted = useRef(false)
+  const lastLoad = useRef(0)
+  const savedChanges = useRef(0)
+
+  const showProducts = (list: any[]) => {
+    productsRef.current = list
+    setProducts(list)
+  }
+
+  // Pone en la lista un cambio que el servidor ya ha confirmado.
+  const applyConfirmed = (change: (list: any[]) => any[]) => {
+    savedChanges.current++
+    if (!mounted.current || !listReady.current) return
+    showProducts(change(productsRef.current))
+    remember(PRODUCTS_KEY, productsRef.current)
+  }
+
   const fetchProducts = () => {
+    const load = ++lastLoad.current
+    const changesBefore = savedChanges.current
+    const outdated = () => !mounted.current || load !== lastLoad.current
     fetchProductList()
       .then((data) => {
-        setProducts(data)
+        if (outdated()) return
+        // Se guardó algo mientras llegaba: esta lista puede ser anterior a eso.
+        if (changesBefore !== savedChanges.current) return fetchProducts()
+        listReady.current = true
+        showProducts(data)
         setLoadError(null)
       })
       .catch((err) => {
+        if (outdated()) return
         console.error("Error al cargar datos:", err)
+        listReady.current = false
         setLoadError(describeFetchFailure(err))
-        setProducts([])
+        showProducts([])
       })
   }
 
   useEffect(() => {
+    mounted.current = true
     fetchProducts()
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   // Las filas entran escalonadas solo la primera vez que llegan los datos;
@@ -372,6 +407,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!(await confirmAction({ title: "Borrar artículo", message: "¿Seguro que quieres borrar este artículo definitivamente?", confirmLabel: "Borrar", destructive: true }))) return
     try {
+      await settled(id)
       const res = await apiFetch(`/products/${id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
       else notifyFailure("borrar el artículo", res)
@@ -388,6 +424,7 @@ export function Inventory() {
     const amount = fmt(item.purchasePrice)
     if (!(await confirmAction({ title: "Reembolso recibido", message: `¿Has recibido el reembolso de ${amount} por «${item.name}»?\n\nEl artículo se borrará definitivamente del inventario.`, confirmLabel: "Sí, cerrar devolución", destructive: true }))) return
     try {
+      await settled(item.id)
       const res = await apiFetch(`/products/${item.id}`, { method: 'DELETE' })
       if (res.ok) fetchProducts()
       else notifyFailure("cerrar la devolución", res)
@@ -411,6 +448,7 @@ export function Inventory() {
     if (!itemToSell || !sellForm.price) return
     const isCash = sellForm.paymentMethod === "EFECTIVO"
     try {
+      await settled(itemToSell.id)
       const res = await apiFetch(`/products/${itemToSell.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -448,6 +486,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToEnviado) return
     try {
+      await settled(itemToEnviado.id)
       const res = await apiFetch(`/products/${itemToEnviado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -474,6 +513,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!itemToCobrado) return
     try {
+      await settled(itemToCobrado.id)
       const res = await apiFetch(`/products/${itemToCobrado.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -494,6 +534,7 @@ export function Inventory() {
     if (userRole !== 'admin') return
     if (!(await confirmAction({ title: "Deshacer venta", message: "El artículo vuelve al stock y se borran los datos de la venta.", confirmLabel: "Deshacer" }))) return
     try {
+      await settled(id)
       const res = await apiFetch(`/products/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -518,38 +559,60 @@ export function Inventory() {
     }
   }
 
-  const actualizarEstadoPago = async (id: string, isPaid: boolean) => {
-    if (userRole !== 'admin') return
-    try {
-      const response = await apiFetch(`/products/${id}`, {
-        method: 'PATCH', 
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPaid }),
-      });
-      if (response.ok) {
-        setProducts((prev) => prev.map((p) => p.id === id ? { ...p, isPaid } : p));
-      } else notifyFailure("actualizar el pago", response)
-    } catch (error) {
-      console.error("Error de red al actualizar el pago:", error);
-      notifyFailure("actualizar el pago")
-    }
-  };
+  // Pagado y cobrado cambian en pantalla al pulsar y se guardan por detrás.
+  // `wanted` es lo pulsado y aún sin confirmar; en la tabla va por encima de la
+  // lista del servidor, así que al fallar basta con quitarlo.
+  const wanted = useRef(new Map<string, { isPaid?: boolean; isCollected?: boolean }>())
+  const sending = useRef(new Map<string, Promise<void>>())
+  const [unconfirmed, setUnconfirmed] = useState<Record<string, { isPaid?: boolean; isCollected?: boolean }>>({})
+  const [revertedPaid, setRevertedPaid] = useState<{ id: string; isPaid: boolean } | null>(null)
 
-  const actualizarEstadoCobro = async (id: string, isCollected: boolean) => {
-    if (userRole !== 'admin') return
-    try {
-      const response = await apiFetch(`/products/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isCollected }),
-      })
-      if (response.ok) {
-        setProducts((prev) => prev.map((p) => p.id === id ? { ...p, isCollected } : p))
-      } else notifyFailure("actualizar el cobro", response)
-    } catch (error) {
-      console.error("Error de red al actualizar el cobro:", error)
-      notifyFailure("actualizar el cobro")
+  const setWanted = (id: string, fields: { isPaid?: boolean; isCollected?: boolean }) => {
+    if (Object.keys(fields).length) wanted.current.set(id, fields)
+    else wanted.current.delete(id)
+    setUnconfirmed(Object.fromEntries(wanted.current))
+  }
+
+  // De una en una para cada artículo, en el orden en que se pulsaron.
+  const sendWanted = async (id: string) => {
+    let field: "isPaid" | "isCollected" | undefined
+    while ((field = Object.keys(wanted.current.get(id) ?? {})[0])) {
+      const value = wanted.current.get(id)[field]
+      const action = field === "isPaid" ? "actualizar el pago" : "actualizar el cobro"
+      let ok = false
+      try {
+        const response = await apiFetch(`/products/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ [field]: value }),
+        })
+        ok = response.ok
+        if (ok) applyConfirmed((list) => list.map((p) => p.id === id ? { ...p, [field]: value } : p))
+        else notifyFailure(action, response)
+      } catch (error) {
+        console.error(`Error de red al ${action}:`, error)
+        notifyFailure(action)
+      }
+      // Si entretanto se ha vuelto a pulsar, queda otro valor por enviar.
+      const rest = { ...wanted.current.get(id) }
+      if (!ok || rest[field] === value) delete rest[field]
+      setWanted(id, rest)
+      if (!ok && field === "isPaid") {
+        const current = productsRef.current.find((p) => p.id === id)
+        if (current) setRevertedPaid({ id, isPaid: current.isPaid })
+      }
     }
+  }
+
+  // Lo que haya pendiente de ese artículo; cualquier otro cambio suyo espera a que acabe.
+  const settled = (id: string) => sending.current.get(id)
+
+  const toggleField = (id: string, field: "isPaid" | "isCollected", value: boolean, e: React.MouseEvent) => {
+    if (userRole !== 'admin') return
+    // El segundo clic de un doble clic no deshace el primero.
+    if (e.detail > 1 && settled(id)) return
+    setWanted(id, { ...wanted.current.get(id), [field]: value })
+    if (!settled(id)) sending.current.set(id, sendWanted(id).finally(() => sending.current.delete(id)))
   }
 
   const handleRowClick = (item: any) => {
@@ -563,8 +626,8 @@ export function Inventory() {
   useLayoutEffect(() => {
     latest.current = {
       open: handleRowClick,
-      setPaid: actualizarEstadoPago,
-      setCollected: actualizarEstadoCobro,
+      setPaid: (id, isPaid, e) => toggleField(id, 'isPaid', isPaid, e),
+      setCollected: (id, isCollected, e) => toggleField(id, 'isCollected', isCollected, e),
       refund: handleRefundReceived,
       sell: handleOpenSellModal,
       shipped: handleOpenEnviadoModal,
@@ -576,8 +639,8 @@ export function Inventory() {
   })
   const [rowActions] = useState<RowActions>(() => ({
     open: (item) => latest.current.open(item),
-    setPaid: (id, value) => latest.current.setPaid(id, value),
-    setCollected: (id, value) => latest.current.setCollected(id, value),
+    setPaid: (id, value, e) => latest.current.setPaid(id, value, e),
+    setCollected: (id, value, e) => latest.current.setCollected(id, value, e),
     refund: (item, e) => latest.current.refund(item, e),
     sell: (item, e) => latest.current.sell(item, e),
     shipped: (item, e) => latest.current.shipped(item, e),
@@ -684,14 +747,14 @@ export function Inventory() {
                   <TableRow><TableCell colSpan={12} className="text-center py-12 text-muted-foreground text-sm">No se encontraron artículos con estos filtros.</TableCell></TableRow>
                 ) : (
                   filtered.map((item) => (
-                    <InventoryRow key={item.id} item={item} isAdmin={userRole === 'admin'} actions={rowActions} />
+                    <InventoryRow key={item.id} item={unconfirmed[item.id] ? { ...item, ...unconfirmed[item.id] } : item} isAdmin={userRole === 'admin'} actions={rowActions} />
                   ))
                 )}
               </TableBody>
             </Table>
         </div>
 
-        <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} userRole={userRole} />
+        <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} beforeSave={settled} revertedPaid={revertedPaid} userRole={userRole} />
 
         {/* PANEL LATERAL DE FILTROS AVANZADOS */}
         <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>

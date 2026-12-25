@@ -27,8 +27,8 @@ export function fmt(n: number | null) {
 /** Lo que se puede hacer desde una fila. Debe ser siempre el mismo objeto, o se repintan todas. */
 export interface RowActions {
   open: (item: any) => void
-  setPaid: (id: string, isPaid: boolean) => void
-  setCollected: (id: string, isCollected: boolean) => void
+  setPaid: (id: string, isPaid: boolean, e: MouseEvent) => void
+  setCollected: (id: string, isCollected: boolean, e: MouseEvent) => void
   refund: (item: any, e: MouseEvent) => void
   sell: (item: any, e: MouseEvent) => void
   shipped: (item: any, e: MouseEvent) => void
@@ -166,7 +166,7 @@ export const InventoryRow = memo(function InventoryRow({ item, isAdmin, actions 
             label={item.isPaid ? "Marcar como no pagado" : "Marcar como pagado"}
             onClick={(e) => {
               e.stopPropagation()
-              actions.setPaid(item.id, !item.isPaid)
+              actions.setPaid(item.id, !item.isPaid, e)
             }}
             className={item.isPaid
               ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-500 hover:bg-emerald-500/20"
@@ -203,7 +203,7 @@ export const InventoryRow = memo(function InventoryRow({ item, isAdmin, actions 
             label={isCollected ? "Marcar como no cobrado" : "Marcar como cobrado"}
             onClick={(e) => {
               e.stopPropagation()
-              actions.setCollected(item.id, !isCollected)
+              actions.setCollected(item.id, !isCollected, e)
             }}
             className={isCollected
               ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-500 hover:bg-emerald-500/20"
