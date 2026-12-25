@@ -25,7 +25,12 @@ export async function createPrismaService(
     return fast;
   } catch (err) {
     // Solo el código: el mensaje de Prisma lleva el host y el usuario.
-    const code = (err as { errorCode?: string }).errorCode ?? 'sin código';
+    const { errorCode, message = '' } = err as Partial<
+      Error & { errorCode: string }
+    >;
+    const code = message.includes('MaxClientsInSessionMode')
+      ? 'no quedan plazas'
+      : (errorCode ?? 'sin respuesta');
     logger.warn(
       `El pooler de sesión no está disponible (${code}): se usa el de transacciones.`,
     );
