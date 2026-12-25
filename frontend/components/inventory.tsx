@@ -8,7 +8,7 @@ import { prefersReducedMotion } from "@/lib/motion"
 import { useUserRole } from "@/components/auth-guard"
 import { LoadError } from "@/components/load-error"
 import { apiFetch, describeApiError, describeFetchFailure, fetchProductList, PRODUCTS_KEY } from "@/lib/api"
-import { remember } from "@/lib/memory-cache"
+import { remember, sameData } from "@/lib/memory-cache"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl } from "@/lib/invoices"
 import { Input } from "@/components/ui/input"
@@ -42,6 +42,16 @@ import {
   SheetDescription 
 } from "@/components/ui/sheet"
 import { notify, confirmAction } from "@/components/feedback"
+
+// La lista nueva, conservando los artículos que no han cambiado: esas filas no se repintan.
+function keepUnchanged(prev: any[], next: any[]): any[] {
+  const byId = new Map(prev.map((p) => [p.id, p]))
+  const list = next.map((p) => {
+    const old = byId.get(p.id)
+    return old && sameData(old, p) ? old : p
+  })
+  return list.length === prev.length && list.every((p, i) => p === prev[i]) ? prev : list
+}
 
 const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCION"]
 
@@ -141,7 +151,7 @@ export function Inventory() {
         // Se guardó algo mientras llegaba: esta lista puede ser anterior a eso.
         if (changesBefore !== savedChanges.current) return fetchProducts()
         listReady.current = true
-        showProducts(data)
+        showProducts(keepUnchanged(productsRef.current, data))
         setLoadError(null)
       })
       .catch((err) => {
@@ -152,6 +162,31 @@ export function Inventory() {
         showProducts([])
       })
   }
+
+  // Pone enseguida lo que devuelve el servidor al guardar y vuelve a pedir la lista
+  // por detrás. La respuesta no trae las facturas de venta: se quedan las que había.
+  const applySaved = (saved: any[] = []) => {
+    const byId = new Map(saved.filter((p) => p?.id).map((p) => [p.id, p]))
+    if (byId.size) {
+      applyConfirmed((list) => {
+        const known = new Set(list.map((p) => p.id))
+        const added = [...byId.values()].filter((p) => !known.has(p.id))
+        return [
+          ...list.map((p) => (byId.has(p.id) ? { ...p, ...byId.get(p.id) } : p)),
+          ...added.map((p) => ({ ...p, saleInvoices: [], linkedInvoice: null })),
+        ]
+      })
+    }
+    fetchProducts()
+  }
+
+  const applyDeleted = (id: string) => {
+    applyConfirmed((list) => list.filter((p) => p.id !== id))
+    fetchProducts()
+  }
+
+  // Lo guardado, o nada si la respuesta no se puede leer (la lista llega igual por detrás).
+  const savedProduct = (res: Response) => res.json().then((p) => [p], () => [])
 
   useEffect(() => {
     mounted.current = true
@@ -409,7 +444,7 @@ export function Inventory() {
     try {
       await settled(id)
       const res = await apiFetch(`/products/${id}`, { method: 'DELETE' })
-      if (res.ok) fetchProducts()
+      if (res.ok) applyDeleted(id)
       else notifyFailure("borrar el artículo", res)
     } catch (err) {
       console.error("Error al borrar:", err)
@@ -426,7 +461,7 @@ export function Inventory() {
     try {
       await settled(item.id)
       const res = await apiFetch(`/products/${item.id}`, { method: 'DELETE' })
-      if (res.ok) fetchProducts()
+      if (res.ok) applyDeleted(item.id)
       else notifyFailure("cerrar la devolución", res)
     } catch (err) {
       console.error("Error al cerrar la devolución:", err)
@@ -466,8 +501,9 @@ export function Inventory() {
         })
       })
       if (res.ok) {
+        const saved = await savedProduct(res)
         setSellModalOpen(false)
-        fetchProducts()
+        applySaved(saved)
       } else notifyFailure("registrar la venta", res)
     } catch (err) {
       console.error("Error al vender:", err)
@@ -493,8 +529,9 @@ export function Inventory() {
         body: JSON.stringify({ status: 'PENDIENTE' })
       })
       if (res.ok) {
+        const saved = await savedProduct(res)
         setEnviadoModalOpen(false)
-        fetchProducts()
+        applySaved(saved)
       } else notifyFailure("marcar el envío", res)
     } catch (err) {
       console.error("Error al enviar:", err)
@@ -520,8 +557,9 @@ export function Inventory() {
         body: JSON.stringify({ status: 'VENDIDO', isCollected: true })
       })
       if (res.ok) {
+        const saved = await savedProduct(res)
         setCobradoModalOpen(false)
-        fetchProducts()
+        applySaved(saved)
       } else notifyFailure("marcar el cobro", res)
     } catch (err) {
       console.error("Error al cobrar:", err)
@@ -551,7 +589,7 @@ export function Inventory() {
           isCollected: false,
         })
       })
-      if (res.ok) fetchProducts()
+      if (res.ok) applySaved(await savedProduct(res))
       else notifyFailure("deshacer la venta", res)
     } catch (err) {
       console.error("Error al deshacer:", err)
@@ -622,9 +660,10 @@ export function Inventory() {
 
   // Las filas reciben siempre el mismo objeto (así no se repintan) y este llama
   // a las funciones del último pintado, que ven los datos actuales.
-  const latest = useRef<RowActions>(null!)
+  const latest = useRef<RowActions & { saved: (saved?: any[]) => void }>(null!)
   useLayoutEffect(() => {
     latest.current = {
+      saved: applySaved,
       open: handleRowClick,
       setPaid: (id, isPaid, e) => toggleField(id, 'isPaid', isPaid, e),
       setCollected: (id, isCollected, e) => toggleField(id, 'isCollected', isCollected, e),
@@ -649,6 +688,8 @@ export function Inventory() {
     viewInvoice: (stored) => latest.current.viewInvoice(stored),
     remove: (id, e) => latest.current.remove(id, e),
   }))
+  const [handleSaved] = useState(() => (saved?: any[]) => latest.current.saved(saved))
+  const [waitForPending] = useState(() => (id: string) => sending.current.get(id))
 
   return (
     <TooltipProvider>
@@ -754,7 +795,7 @@ export function Inventory() {
             </Table>
         </div>
 
-        <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={fetchProducts} beforeSave={settled} revertedPaid={revertedPaid} userRole={userRole} />
+        <ItemSheet item={selectedItem} open={sheetOpen} onOpenChange={setSheetOpen} onSaved={handleSaved} beforeSave={waitForPending} revertedPaid={revertedPaid} userRole={userRole} />
 
         {/* PANEL LATERAL DE FILTROS AVANZADOS */}
         <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>

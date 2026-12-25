@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { memo, useState, useEffect, useRef } from "react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -33,7 +33,8 @@ async function openInvoiceInNewTab(stored: string) {
   }
 }
 
-export function ItemSheet({ 
+// memo: teclear en el buscador o marcar pagado no repinta la ficha.
+export const ItemSheet = memo(function ItemSheet({ 
   item, 
   open, 
   onOpenChange, 
@@ -45,7 +46,7 @@ export function ItemSheet({
   item: any; 
   open: boolean; 
   onOpenChange: (open: boolean) => void; 
-  onSaved?: () => void;
+  onSaved?: (saved?: any[]) => void; // con lo que ha devuelto el servidor, si se ha guardado la ficha
   beforeSave?: (id: string) => Promise<void> | undefined; // lo que quede por guardar de ese artículo
   revertedPaid?: { id: string; isPaid: boolean } | null; // «Pagado» que el servidor no aceptó
   userRole?: string; // 👈 Tipado del rol
@@ -450,6 +451,7 @@ export function ItemSheet({
       // cambiarla en una no la borra mientras otra ficha la siga usando.
       const copies = !isEditing && res.ok ? Math.min(Math.max(quantity, 1), MAX_COPIES) - 1 : 0
       let created = 1
+      const saved: any[] = res.ok ? [await res.json().catch(() => null)] : []
       for (let i = 0; i < copies; i++) {
         const copyRes = await apiFetch("/products", {
           method: "POST",
@@ -458,6 +460,7 @@ export function ItemSheet({
         })
         if (!copyRes.ok) break
         created++
+        saved.push(await copyRes.json().catch(() => null))
       }
       if (copies > 0) {
         if (created === copies + 1) notify(`Creadas ${created} fichas de «${formData.name}».`, "success")
@@ -473,7 +476,7 @@ export function ItemSheet({
           if (result === "failed") notify("Cambios guardados. La factura anterior ya no está enlazada, pero su archivo no se ha podido borrar del almacén.", "info")
         }
         onOpenChange(false)
-        if (onSaved) onSaved()
+        if (onSaved) onSaved(saved)
       } else {
         const err = await res.json()
         notify("Error al guardar: " + JSON.stringify(err.message || err), "error")
@@ -1577,4 +1580,4 @@ export function ItemSheet({
       </SheetContent>
     </Sheet>
   )
-}
+})
