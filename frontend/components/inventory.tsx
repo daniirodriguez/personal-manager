@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client"
 
-import { useState, useEffect, useMemo, useRef } from "react"
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useDeferredValue } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { gsap } from "gsap"
 import { prefersReducedMotion } from "@/lib/motion"
@@ -10,10 +10,8 @@ import { LoadError } from "@/components/load-error"
 import { apiFetch, describeApiError, describeFetchFailure, fetchProductList } from "@/lib/api"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl } from "@/lib/invoices"
-import { purchaseInvoiceStatus } from "@/lib/fiscal"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import {
   Table,
   TableBody,
@@ -22,30 +20,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { StatusBadge } from "@/components/status-badge"
+import { InventoryRow, fmt, type RowActions } from "@/components/inventory-row"
 import { ItemSheet } from "@/components/item-sheet"
 import { ItemStatus } from "@/lib/data"
 import {
   Search,
   Plus,
   Filter,
-  Banknote,
-  PackageCheck,
-  Trash2,
-  RefreshCcw,
-  CheckCircle2,
-  CircleDollarSign,
   Upload,
-  FileText, 
-  FileWarning,
   X
 } from "lucide-react"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { TooltipProvider } from "@/components/ui/tooltip"
 
 // IMPORTAMOS EL SHEET PARA EL PANEL DE FILTROS
 import { 
@@ -56,16 +41,6 @@ import {
   SheetDescription 
 } from "@/components/ui/sheet"
 import { notify, confirmAction } from "@/components/feedback"
-
-function fmt(n: number | null) {
-  if (n == null) return "—"
-  return new Intl.NumberFormat("es-ES", {
-    style: "currency",
-    currency: "EUR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n)
-}
 
 const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE", "VENDIDO", "DEVOLUCION"]
 
@@ -213,17 +188,20 @@ export function Inventory() {
   if (dateFrom || dateTo) activeFilterCount++
   if (saleDateFrom || saleDateTo) activeFilterCount++
 
+  const sorted = useMemo(() => [...products].sort((a, b) => {
+    const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
+    const timeB = b.purchaseDate ? new Date(b.purchaseDate).getTime() : 0
+    return timeA - timeB // Más recientes primero
+  }), [products])
+
+  // La letra sale en el buscador al momento; la tabla la sigue en cuanto puede.
+  const deferredSearch = useDeferredValue(search)
+
   // EL CEREBRO DEL FILTRADO (Combinando todo)
   const filtered = useMemo(() => {
-    const sorted = [...products].sort((a, b) => {
-      const timeA = a.purchaseDate ? new Date(a.purchaseDate).getTime() : 0
-      const timeB = b.purchaseDate ? new Date(b.purchaseDate).getTime() : 0
-      return timeA - timeB // Más recientes primero
-    })
-
+    const q = deferredSearch.toLowerCase()
     return sorted.filter((item) => {
       // 1. Buscador de texto
-      const q = search.toLowerCase()
       const matchSearch = !q || item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q) || item.supplier?.toLowerCase().includes(q)
       
       // 2. Estado
@@ -244,7 +222,7 @@ export function Inventory() {
 
       return matchSearch && matchStatus && matchPlatform && matchPDateFrom && matchPDateTo && matchSDateFrom && matchSDateTo
     })
-  }, [products, search, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
+  }, [sorted, deferredSearch, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
 
   const handleExportWTS = () => {
     // Exporta los productos que estén DISPONIBLE justo al pulsar el botón, ordenados por
@@ -579,6 +557,36 @@ export function Inventory() {
     setSheetOpen(true)
   }
 
+  // Las filas reciben siempre el mismo objeto (así no se repintan) y este llama
+  // a las funciones del último pintado, que ven los datos actuales.
+  const latest = useRef<RowActions>(null!)
+  useLayoutEffect(() => {
+    latest.current = {
+      open: handleRowClick,
+      setPaid: actualizarEstadoPago,
+      setCollected: actualizarEstadoCobro,
+      refund: handleRefundReceived,
+      sell: handleOpenSellModal,
+      shipped: handleOpenEnviadoModal,
+      closeSale: handleOpenCobradoModal,
+      undoSale: handleUndoSell,
+      viewInvoice: openInvoicePreview,
+      remove: handleDelete,
+    }
+  })
+  const [rowActions] = useState<RowActions>(() => ({
+    open: (item) => latest.current.open(item),
+    setPaid: (id, value) => latest.current.setPaid(id, value),
+    setCollected: (id, value) => latest.current.setCollected(id, value),
+    refund: (item, e) => latest.current.refund(item, e),
+    sell: (item, e) => latest.current.sell(item, e),
+    shipped: (item, e) => latest.current.shipped(item, e),
+    closeSale: (item, e) => latest.current.closeSale(item, e),
+    undoSale: (id, e) => latest.current.undoSale(id, e),
+    viewInvoice: (stored) => latest.current.viewInvoice(stored),
+    remove: (id, e) => latest.current.remove(id, e),
+  }))
+
   return (
     <TooltipProvider>
       <div className="flex w-full min-w-0 max-w-full flex-col gap-4 relative min-h-screen pb-12">
@@ -675,160 +683,9 @@ export function Inventory() {
                 {filtered.length === 0 ? (
                   <TableRow><TableCell colSpan={12} className="text-center py-12 text-muted-foreground text-sm">No se encontraron artículos con estos filtros.</TableCell></TableRow>
                 ) : (
-                  filtered.map((item) => {
-                    const totalCost = (item.purchasePrice || 0) + (item.additionalPrice || 0)
-                    const hasSold = item.sellPrice != null
-                    const isSaleInProgress = item.status === 'ENVIO' || item.status === 'PENDIENTE' || item.status === 'VENDIDO'
-                    const isCollected = item.status === 'VENDIDO' || item.isCollected === true
-                    const profit = hasSold ? item.sellPrice - totalCost : null
-                    const roi = hasSold && totalCost > 0 ? (profit! / totalCost) * 100 : null
-
-                    return (
-                      <TableRow key={item.id} className="cursor-pointer hover:bg-muted/40 transition-colors" onClick={() => handleRowClick(item)}>
-                        <TableCell className="py-3">
-                          <div className="flex flex-col"><span className="text-sm font-medium text-foreground truncate max-w-56">{item.name}</span><span className="text-xs text-muted-foreground">{item.supplier}</span>
-                            {item.status === "RESERVA" && (
-                              <span className="text-xs text-amber-600 dark:text-amber-400">
-                                {item.reservationReleaseDate
-                                  ? `Lanzamiento: ${new Date(item.reservationReleaseDate).toLocaleDateString("es-ES", { timeZone: "UTC" })}`
-                                  : "Lanzamiento sin fecha"}
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{item.category}</TableCell>
-                        <TableCell><code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{item.sku}</code></TableCell>
-                        <TableCell className="text-sm">{item.size}</TableCell>
-                        <TableCell><StatusBadge status={item.status} /></TableCell>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          {userRole === 'admin' ? (
-                            <Tooltip>
-                              <TooltipTrigger
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  actualizarEstadoPago(item.id, !item.isPaid)
-                                }}
-                                className={item.isPaid
-                                  ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-500 hover:bg-emerald-500/20"
-                                  : "inline-flex items-center gap-1.5 rounded-full border border-destructive/20 bg-destructive/10 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/20"}
-                              >
-                                {item.isPaid ? <CheckCircle2 className="size-3.5" /> : <CircleDollarSign className="size-3.5" />}
-                                {item.isPaid ? "Sí" : "No"}
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="text-xs">
-                                {item.isPaid ? "Marcar como no pagado" : "Marcar como pagado"}
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className={item.isPaid
-                                ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
-                                : "bg-destructive/10 text-destructive border-destructive/20"}
-                            >
-                              {item.isPaid ? "Sí" : "No"}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          {item.status === 'DEVOLUCION' && userRole === 'admin' ? (
-                            <Tooltip>
-                              <TooltipTrigger
-                                onClick={(e) => handleRefundReceived(item, e)}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-500 hover:bg-amber-500/20"
-                              >
-                                <CircleDollarSign className="size-3.5" />
-                                Pendiente
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="text-xs">
-                                Reembolso recibido: borra el artículo
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : !isSaleInProgress ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : userRole === 'admin' && item.status !== 'VENDIDO' ? (
-                            <Tooltip>
-                              <TooltipTrigger
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  actualizarEstadoCobro(item.id, !isCollected)
-                                }}
-                                className={isCollected
-                                  ? "inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-500 hover:bg-emerald-500/20"
-                                  : "inline-flex items-center gap-1.5 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-500 hover:bg-amber-500/20"}
-                              >
-                                {isCollected ? <CheckCircle2 className="size-3.5" /> : <CircleDollarSign className="size-3.5" />}
-                                {isCollected ? "Sí" : "No"}
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="text-xs">
-                                {isCollected ? "Marcar como no cobrado" : "Marcar como cobrado"}
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className={isCollected
-                                ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
-                                : "bg-amber-500/10 text-amber-500 border-amber-500/20"}
-                            >
-                              {isCollected ? "Sí" : "No"}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-sm text-right tabular-nums font-medium">{fmt(totalCost)}</TableCell>
-                        <TableCell className="text-sm text-right tabular-nums">{fmt(item.sellPrice)}</TableCell>
-                        <TableCell className="text-sm text-right tabular-nums font-semibold">
-                          <span className={profit != null && profit > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}>{fmt(profit)}</span>
-                        </TableCell>
-                        <TableCell className="text-sm text-right tabular-nums">
-                          <span className={roi != null && roi > 0 ? "text-emerald-600 dark:text-emerald-400 font-semibold" : "text-muted-foreground"}>{roi != null ? `${roi.toFixed(1)}%` : "—"}</span>
-                        </TableCell>
-                        <TableCell className="min-w-48" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-1">
-                            {userRole === 'admin' && (
-                              <>
-                                {(item.status === 'DISPONIBLE' || item.status === 'RESERVA') && (
-                                  <Tooltip><TooltipTrigger onClick={(e) => handleOpenSellModal(item, e)} className="inline-flex items-center justify-center size-7 rounded-md text-emerald-600 hover:bg-emerald-50"><Banknote className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Vender</TooltipContent></Tooltip>
-                                )}
-                                {item.status === 'ENVIO' && (
-                                  <Tooltip><TooltipTrigger onClick={(e) => handleOpenEnviadoModal(item, e)} className="inline-flex items-center justify-center size-7 rounded-md text-amber-600 hover:bg-amber-50"><PackageCheck className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Marcar enviado</TooltipContent></Tooltip>
-                                )}
-                                {item.status === 'PENDIENTE' && isCollected && (
-                                  <Tooltip><TooltipTrigger onClick={(e) => handleOpenCobradoModal(item, e)} className="inline-flex items-center justify-center size-7 rounded-md text-cyan-600 hover:bg-cyan-50"><CheckCircle2 className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Cerrar venta</TooltipContent></Tooltip>
-                                )}
-                                {(item.status === 'VENDIDO' || item.status === 'PENDIENTE' || item.status === 'ENVIO') && (
-                                  <Tooltip><TooltipTrigger onClick={(e) => handleUndoSell(item.id, e)} className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:bg-muted"><RefreshCcw className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Deshacer venta</TooltipContent></Tooltip>
-                                )}
-                              </>
-                            )}
-
-                            {(() => {
-                              const invoice = purchaseInvoiceStatus(item)
-                              if (invoice !== "missing" && invoice !== "no-regime") return null
-                              return (
-                                <Tooltip>
-                                  <TooltipTrigger className="inline-flex items-center justify-center size-7 rounded-md text-red-500 hover:bg-red-500/10">
-                                    <FileWarning className="size-3.5" />
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top" className="text-xs">
-                                    {invoice === "missing" ? "Falta la factura de compra" : "Falta el régimen de compra"}
-                                  </TooltipContent>
-                                </Tooltip>
-                              )
-                            })()}
-
-                            {item.facturaUrl && (
-                              <Tooltip><TooltipTrigger onClick={(e) => { e.stopPropagation(); openInvoicePreview(item.facturaUrl) }} className="inline-flex items-center justify-center size-7 rounded-md text-blue-600 hover:bg-blue-50"><FileText className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Ver factura</TooltipContent></Tooltip>
-                            )}
-
-                            {userRole === 'admin' && (
-                              <Tooltip><TooltipTrigger onClick={(e) => handleDelete(item.id, e)} className="inline-flex items-center justify-center size-7 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-50"><Trash2 className="size-3.5" /></TooltipTrigger><TooltipContent side="top" className="text-xs">Eliminar</TooltipContent></Tooltip>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
+                  filtered.map((item) => (
+                    <InventoryRow key={item.id} item={item} isAdmin={userRole === 'admin'} actions={rowActions} />
+                  ))
                 )}
               </TableBody>
             </Table>
