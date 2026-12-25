@@ -83,7 +83,7 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
   // Ventas del trimestre que aún no tienen ninguna factura.
   // Las de efectivo no se listan: su factura se hace fuera de la app.
   const salesWithoutInvoice = sales.filter(
-    (p: any) => !(p.saleInvoices?.length > 0) && !p.linkedInvoice && String(p.sellPlatform || "").toLowerCase() !== "efectivo",
+    (p: any) => !(p.saleInvoices?.length > 0) && !p.linkedInvoice,
   )
 
   onProgress("Creando el ZIP…")
@@ -92,7 +92,6 @@ export async function downloadGestorZip(products: any[], year: number, quarter: 
     `Generada el ${new Date().toLocaleString("es-ES")}`,
     "",
     `- ${tag}-resumen.csv, ${tag}-ventas.csv (${csv.stats.sales}) y ${tag}-compras.csv (${csv.stats.purchases}). En ventas, la columna «Referencia factura» dice en qué página de ${salesPdfName} está la factura de cada venta.`,
-    ...(csv.stats.cashSales ? [`- ${tag}-ventas-efectivo.csv: ventas en efectivo (${csv.stats.cashSales}), aparte; sus facturas se hacen fuera de la app.`] : []),
     "  Los CSV usan «;» como separador y coma decimal: se abren directamente con Excel.",
     `- ${tag}-facturas-compras.pdf: ${buyPdf.included} archivos de ${purchaseItems.length} compras.`,
     `- ${tag}-facturas-ventas.pdf: ${sellPdf.included} facturas de venta con fecha de operación en el trimestre.`,

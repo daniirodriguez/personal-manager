@@ -112,7 +112,7 @@ export interface SaleInvoiceRefs {
   pageByNumber: Map<string, number>
 }
 
-/** CSV del trimestre: resumen, ventas, compras y (si hay) ventas en efectivo. */
+/** CSV del trimestre: resumen, ventas y compras. */
 export function buildQuarterlyCsvs(products: any[], year: number, quarter: number, refs?: SaleInvoiceRefs) {
   const { sales, cashSales, purchases } = quarterlyData(products, year, quarter)
   const tag = `${year}-T${quarter}`
@@ -201,36 +201,6 @@ export function buildQuarterlyCsvs(products: any[], year: number, quarter: numbe
     purchaseRows,
   )
 
-  // --- Ventas en efectivo (aparte) ---
-  let cashCsv: Uint8Array | null = null
-  let totalCash = 0
-  if (cashSales.length) {
-    let totalProfit = 0
-    const rows: Cell[][] = cashSales.map((p: any) => {
-      const cost = Number(p.purchasePrice || 0) + Number(p.additionalPrice || 0) + Number(p.outboundShippingCost || 0)
-      const profit = round(Number(p.sellPrice) - cost)
-      totalCash += Number(p.sellPrice)
-      totalProfit += profit
-      return [
-        csvDate(p.sellDate),
-        p.sku,
-        p.name,
-        p.size,
-        csvMoney(Number(p.purchasePrice || 0)),
-        csvMoney(Number(p.additionalPrice || 0)),
-        csvMoney(Number(p.outboundShippingCost || 0)),
-        csvMoney(Number(p.sellPrice)),
-        csvMoney(profit),
-        p.status === "VENDIDO" || p.isCollected ? "Sí" : "No",
-      ]
-    })
-    rows.push(["", "", `Total (${cashSales.length} ventas)`, "", "", "", "", csvMoney(totalCash), csvMoney(totalProfit), ""])
-    cashCsv = csvFile(
-      ["Fecha venta", "SKU", "Producto", "Talla", "Precio compra", "Gastos extra", "Envío", "Precio venta", "Beneficio", "Cobrada"],
-      rows,
-    )
-  }
-
   // --- Resumen ---
   const summaryRows: Cell[][] = [
     [`${quarter}.º trimestre de ${year}`, ""],
@@ -238,12 +208,6 @@ export function buildQuarterlyCsvs(products: any[], year: number, quarter: numbe
     ["Total ventas", csvMoney(totalSales)],
     ["Margen REBU (positivo)", csvMoney(totalRebuMargin)],
     ["IVA de ventas estimado", csvMoney(totalVat)],
-    ...(cashSales.length
-      ? [
-          ["Ventas en efectivo (en archivo aparte, número)", cashSales.length],
-          ["Total ventas en efectivo", csvMoney(totalCash)],
-        ]
-      : []),
     ["Compras (número)", purchases.length],
     ["Total compras (IVA incl.)", csvMoney(totalPurchases)],
     ["IVA soportado estimado", csvMoney(totalInputVat)],
@@ -258,9 +222,8 @@ export function buildQuarterlyCsvs(products: any[], year: number, quarter: numbe
       { name: `${tag}-resumen.csv`, data: summaryCsv },
       { name: `${tag}-ventas.csv`, data: salesCsv },
       { name: `${tag}-compras.csv`, data: purchasesCsv },
-      ...(cashCsv ? [{ name: `${tag}-ventas-efectivo.csv`, data: cashCsv }] : []),
     ],
-    stats: { sales: sales.length, purchases: purchases.length, cashSales: cashSales.length, missingInvoices, missingProofs },
+    stats: { sales: sales.length, purchases: purchases.length, missingInvoices, missingProofs },
   }
 }
 
