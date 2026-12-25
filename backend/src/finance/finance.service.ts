@@ -34,7 +34,7 @@ export class FinanceService {
 
   async overview(month: string) {
     const year = Number(month.slice(0, 4));
-    const [accounts, categories, entries, debts, yearEntries] =
+    const [accounts, categories, entries, debts, yearEntries, tracking] =
       await Promise.all([
         this.prisma.finAccount.findMany({
           orderBy: [{ order: 'asc' }, { name: 'asc' }],
@@ -63,6 +63,7 @@ export class FinanceService {
             category: { select: { block: true } },
           },
         }),
+        this.tracking(),
       ]);
     // Ingresos y gastos de cada mes del año, para el gráfico de ahorro.
     const months = Array.from({ length: 12 }, () => ({
@@ -74,7 +75,6 @@ export class FinanceService {
       if (e.category.block === 'INGRESOS') months[m].income += e.amount;
       else months[m].expense += e.amount;
     }
-    const tracking = await this.tracking();
     return { month, accounts, categories, entries, debts, months, tracking };
   }
 
