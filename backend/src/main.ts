@@ -16,6 +16,12 @@ function parseCorsOrigins(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Segundos que el navegador recuerda el permiso de CORS, para no pedirlo antes
+ * de cada petición. Chrome no admite más de 7200.
+ */
+const CORS_MAX_AGE = 7200;
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // El logo se sube en base64 dentro del JSON: hasta ~700 KB por petición.
@@ -23,14 +29,14 @@ async function bootstrap() {
 
   const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
   if (corsOrigins.length > 0) {
-    app.enableCors({ origin: corsOrigins });
+    app.enableCors({ origin: corsOrigins, maxAge: CORS_MAX_AGE });
   } else {
     // Sin CORS_ORIGINS se mantiene el comportamiento anterior (cualquier
     // origen). El acceso a los datos lo protege igualmente el token.
     new Logger('Bootstrap').warn(
       'CORS_ORIGINS no está definida: la API acepta peticiones desde cualquier origen.',
     );
-    app.enableCors();
+    app.enableCors({ maxAge: CORS_MAX_AGE });
   }
 
   app.useGlobalPipes(createValidationPipe());
