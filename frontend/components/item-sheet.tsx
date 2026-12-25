@@ -659,7 +659,7 @@ export function ItemSheet({
                     className="bg-background text-foreground disabled:opacity-60"
                   />
                 </div>
-                <p className="text-xs text-muted-foreground">Recibirás un correo 20 días antes para preparar la preventa. Si quedan menos de 20 días, se enviará en la siguiente revisión diaria a las 09:00 (hora de Madrid). Solo se avisa mientras el producto siga en Reserva.</p>
+                <p className="text-xs text-muted-foreground">Recibirás un correo 50 días antes para preparar la preventa. Si quedan menos de 50 días, se enviará en la siguiente revisión diaria a las 09:00 (hora de Madrid). Solo se avisa mientras el producto siga en Reserva.</p>
                 {formData.reservationReleaseDate && (
                   <p className="text-sm font-medium text-amber-700 dark:text-amber-400">Lanzamiento previsto: {formatDate(formData.reservationReleaseDate)}</p>
                 )}

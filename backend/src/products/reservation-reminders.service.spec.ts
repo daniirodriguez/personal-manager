@@ -13,7 +13,7 @@ describe('Reservation reminders', () => {
     name: 'Reserved product',
     sku: 'SKU-1',
     supplier: 'Shop',
-    reservationReleaseDate: new Date('2026-12-30T00:00:00Z'),
+    reservationReleaseDate: new Date('2027-01-29T00:00:00Z'),
   };
   let sendMail: jest.Mock;
   let prisma: { product: { findMany: jest.Mock; updateMany: jest.Mock } };
@@ -35,7 +35,7 @@ describe('Reservation reminders', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('selects only unsent reservations releasing between today and 20 days from today', async () => {
+  it('selects only unsent reservations releasing between today and 50 days from today', async () => {
     await expect(service.checkReservationReleases()).resolves.toBe(1);
     expect(prisma.product.findMany).toHaveBeenCalledWith({
       where: {
@@ -43,20 +43,20 @@ describe('Reservation reminders', () => {
         reservationReminder20SentAt: null,
         reservationReleaseDate: {
           gte: new Date('2026-12-10T00:00:00Z'),
-          lte: new Date('2026-12-30T00:00:00Z'),
+          lte: new Date('2027-01-29T00:00:00Z'),
         },
       },
     });
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
-        subject: 'Reserva próxima: Reserved product — 20 días',
-        text: expect.stringContaining('Fecha de lanzamiento: 30/12/2026'),
+        subject: 'Reserva próxima: Reserved product — 50 días',
+        text: expect.stringContaining('Fecha de lanzamiento: 29/1/2027'),
       }),
     );
   });
 
-  it('catches up when fewer than 20 days remain', async () => {
-    jest.setSystemTime(new Date('2026-12-20T08:00:00Z'));
+  it('catches up when fewer than 50 days remain', async () => {
+    jest.setSystemTime(new Date('2027-01-19T08:00:00Z'));
     await service.checkReservationReleases();
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({ subject: expect.stringContaining('10 días') }),

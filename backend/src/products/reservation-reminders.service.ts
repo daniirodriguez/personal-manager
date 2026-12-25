@@ -17,6 +17,13 @@ export function madridCalendarDate(now: Date): Date {
   return new Date(Date.UTC(value('year'), value('month') - 1, value('day')));
 }
 
+/**
+ * Días de antelación del aviso de una reserva. La columna de la base de datos
+ * se sigue llamando «reservationReminder20SentAt» por historia: marca que el
+ * aviso ya se envió, sea con la antelación que sea.
+ */
+export const RESERVATION_REMINDER_DAYS = 50;
+
 @Injectable()
 export class ReservationRemindersService {
   private readonly logger = new Logger(ReservationRemindersService.name);
@@ -34,7 +41,7 @@ export class ReservationRemindersService {
         status: 'RESERVA',
         reservationReleaseDate: {
           gte: today,
-          lte: new Date(today.getTime() + 20 * DAY_MS),
+          lte: new Date(today.getTime() + RESERVATION_REMINDER_DAYS * DAY_MS),
         },
         reservationReminder20SentAt: null,
       },

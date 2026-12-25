@@ -87,7 +87,7 @@ export class JobsController {
       text: [
         'El correo del ERP funciona.',
         '',
-        'Cada mañana se revisan las reservas próximas (aviso 20 días antes del lanzamiento)',
+        'Cada mañana se revisan las reservas próximas (aviso 50 días antes del lanzamiento)',
         'y los plazos de devolución (avisos con 7 y con 3 días o menos).',
         'Esta prueba no ha modificado ningún producto.',
       ].join('\n'),
