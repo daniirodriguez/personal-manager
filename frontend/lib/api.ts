@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase"
-import { forgetAll, loadAndRemember } from "@/lib/memory-cache"
+import { forgetAll, loadAndRemember, noteUser } from "@/lib/memory-cache"
 
 const BACKEND_URL = (process.env.NEXT_PUBLIC_BACKEND_URL ?? "").replace(/\/+$/, "")
 
@@ -13,6 +13,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   // getSession() renueva el token por su cuenta si está a punto de caducar.
   const { data } = await supabase.auth.getSession()
   const token = data.session?.access_token
+  noteUser(data.session?.user?.id ?? null)
 
   const headers = new Headers(init.headers)
   if (token) headers.set("Authorization", `Bearer ${token}`)

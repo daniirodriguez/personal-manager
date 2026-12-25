@@ -13,7 +13,7 @@ const MAX_AGE_MS = 10 * 60 * 1000
 
 const store = new Map<string, { data: unknown; at: number }>()
 let generation = 0
-let userId: string | null = null
+let userId: string | null | undefined // undefined: aún no se sabe quién es
 
 /** Olvida todo, incluidas las respuestas que aún estén en camino. */
 export function forgetAll() {
@@ -21,13 +21,19 @@ export function forgetAll() {
   store.clear()
 }
 
-supabase.auth.onAuthStateChange((_event, session) => {
-  const next = session?.user?.id ?? null
-  if (next !== userId) {
-    userId = next
-    forgetAll()
-  }
-})
+/**
+ * Usuario de la sesión actual; si cambia, se olvida todo. También lo avisa cada
+ * petición: el primer aviso de Supabase llega con la primera pantalla ya pidiendo
+ * datos, y saber entonces quién es no es un cambio de usuario.
+ */
+export function noteUser(next: string | null) {
+  if (next === userId) return
+  const known = userId !== undefined
+  userId = next
+  if (known) forgetAll()
+}
+
+supabase.auth.onAuthStateChange((_event, session) => noteUser(session?.user?.id ?? null))
 
 /** Lo último recibido para esa clave, o null. No se debe modificar. */
 export function peek<T>(key: string): T | null {
