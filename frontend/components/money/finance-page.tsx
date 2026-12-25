@@ -54,30 +54,23 @@ const dateEs = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/")
 export function FinancePage() {
   const role = useUserRole()
   const [month, setMonth] = useState(currentMonth)
-  const [loaded, setLoaded] = useState<FinanceOverview | null>(() => peek(financeKey(month)))
+  const [data, setData] = useState<FinanceOverview | null>(() => peek(financeKey(month)))
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [importing, setImporting] = useState<MoneyImport | null>(null)
   const [trackingOpen, setTrackingOpen] = useState(false)
   const [notesFor, setNotesFor] = useState<FinAccount | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const animated = useRef(loaded !== null) // lo recordado aparece ya puesto, sin entrada
+  const animated = useRef(data !== null) // lo recordado aparece ya puesto, sin entrada
   const lastLoad = useRef(0)
   const shownMonth = useRef(month) // el mes en pantalla, aunque quien recargue empezara en otro
-
-  // Mientras llega otro mes: cuentas, categorías y deudas son las mismas en todos;
-  // las anotaciones (y los totales de otro año) se vacían para no mezclar meses.
-  const data = useMemo<FinanceOverview | null>(() => {
-    if (!loaded || loaded.month === month) return loaded
-    return { ...loaded, month, entries: [], months: loaded.month.slice(0, 4) === month.slice(0, 4) ? loaded.months : [] }
-  }, [loaded, month])
 
   const load = useCallback(() => {
     const n = ++lastLoad.current // una respuesta tardía de otro mes no cuenta
     fetchFinance(shownMonth.current)
       .then((d) => {
         if (n !== lastLoad.current) return
-        setLoaded((v) => (sameData(v, d) ? v : d))
+        setData((v) => (sameData(v, d) ? v : d))
         setError(null)
       })
       .catch((e: unknown) => {
@@ -88,7 +81,7 @@ export function FinancePage() {
     const next = shiftMonth(shownMonth.current, d)
     shownMonth.current = next
     const known = peek<FinanceOverview>(financeKey(next))
-    if (known) setLoaded(known)
+    if (known) setData(known)
     setMonth(next)
   }
   useEffect(() => {
