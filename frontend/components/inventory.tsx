@@ -8,7 +8,7 @@ import { prefersReducedMotion } from "@/lib/motion"
 import { useUserRole } from "@/components/auth-guard"
 import { LoadError } from "@/components/load-error"
 import { apiFetch, describeApiError, describeFetchFailure, fetchProductList, PRODUCTS_KEY } from "@/lib/api"
-import { remember, sameData } from "@/lib/memory-cache"
+import { peek, remember, sameData } from "@/lib/memory-cache"
 import { todayInMadrid } from "@/lib/dates"
 import { invoiceViewUrl } from "@/lib/invoices"
 import { Input } from "@/components/ui/input"
@@ -57,7 +57,9 @@ const ALL_STATUSES: ItemStatus[] = ["DISPONIBLE", "RESERVA", "ENVIO", "PENDIENTE
 
 export function Inventory() {
   const userRole = useUserRole()
-  const [products, setProducts] = useState<any[]>([])
+  // Al volver se pinta lo último recibido mientras llega la lista, que se pide siempre.
+  const [products, setProducts] = useState<any[]>(() => peek<any[]>(PRODUCTS_KEY) ?? [])
+  const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   
   // ESTADOS PARA LOS FILTROS
@@ -123,7 +125,7 @@ export function Inventory() {
   // La lista confirmada por el servidor va también en una referencia, para que
   // las respuestas que llegan seguidas partan siempre de la última.
   const productsRef = useRef<any[]>(products)
-  const listReady = useRef(false)
+  const listReady = useRef(products.length > 0)
   const mounted = useRef(false)
   const lastLoad = useRef(0)
   const savedChanges = useRef(0)
@@ -153,6 +155,7 @@ export function Inventory() {
         listReady.current = true
         showProducts(keepUnchanged(productsRef.current, data))
         setLoadError(null)
+        setLoaded(true)
       })
       .catch((err) => {
         if (outdated()) return
@@ -208,11 +211,12 @@ export function Inventory() {
     gsap.from(rows, { opacity: 0, y: 10, duration: 0.45, stagger: 0.03, ease: "power3.out", clearProps: "transform,opacity" })
   }, [products])
 
-  // Desde la búsqueda rápida: /erp-negocio/inventario?abrir=<id> abre la ficha de ese producto.
+  // Desde la búsqueda rápida: /erp-negocio/inventario?abrir=<id> abre la ficha de ese producto,
+  // siempre con los datos recién pedidos.
   const router = useRouter()
   const openParam = useSearchParams().get("abrir")
   const [handledOpen, setHandledOpen] = useState<string | null>(null)
-  if (openParam && openParam !== handledOpen && products.length) {
+  if (openParam && openParam !== handledOpen && loaded && products.length) {
     setHandledOpen(openParam)
     const target = products.find((p) => String(p.id) === openParam)
     if (target) {
