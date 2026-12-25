@@ -247,8 +247,19 @@ export function Inventory() {
   }, [products, search, selectedStatuses, dateFrom, dateTo, saleDateFrom, saleDateTo, selectedPlatforms])
 
   const handleExportWTS = () => {
-    // Exporta los productos que estén DISPONIBLE justo al pulsar el botón.
-    const availableProducts = products.filter((product) => product.status === "DISPONIBLE")
+    // Exporta los productos que estén DISPONIBLE justo al pulsar el botón, ordenados por
+    // categoría: zapatillas, TCG, random y tickets; el resto (p. ej. ropa) al final.
+    // Dentro de cada categoría se mantiene el orden del inventario.
+    const CATEGORY_ORDER = ["zapatillas", "tcg", "random", "tickets"]
+    const rank = (category: unknown) => {
+      const i = CATEGORY_ORDER.indexOf(String(category ?? "").trim().toLowerCase())
+      return i === -1 ? CATEGORY_ORDER.length : i
+    }
+    const availableProducts = products
+      .filter((product) => product.status === "DISPONIBLE")
+      .map((product, index) => ({ product, index }))
+      .sort((a, b) => rank(a.product.category) - rank(b.product.category) || a.index - b.index)
+      .map(({ product }) => product)
     const rows = [
       "WTS",
       ...availableProducts.map((product) => [
