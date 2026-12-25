@@ -2,6 +2,7 @@
 "use client"
 
 import { useState, useEffect, useMemo, useRef } from "react"
+import dynamic from "next/dynamic"
 import { format, subDays } from "date-fns"
 import { es } from "date-fns/locale"
 import { DateRange } from "react-day-picker"
@@ -11,10 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { LoadError } from "@/components/load-error"
 import { describeFetchFailure, fetchProductList, PRODUCTS_KEY } from "@/lib/api"
 import { peek, sameData } from "@/lib/memory-cache"
-// Hemos quitado ChartTooltip y ChartTooltipContent de aquí porque ya no hacen falta
-import { ChartConfig, ChartContainer } from "@/components/ui/chart" 
 import { Badge } from "@/components/ui/badge"
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, XAxis, YAxis } from "recharts"
 import { Wallet, ArrowUpCircle, ArrowDownCircle, TrendingUp, Percent, ChevronLeft, ChevronRight } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -24,8 +22,6 @@ import { cn } from "@/lib/utils"
 import { calculateGrossProfit, calculateSaleTax } from "@/lib/sale-tax"
 import { calculatePurchaseTax } from "@/lib/purchase-tax"
 import { BUSINESS_START_DATE, isPersonalSale, quarterRange, purchaseInvoiceStatus, saleAccrualDate } from "@/lib/fiscal"
-import { downloadQuarterlyExport } from "@/lib/quarterly-export"
-import { downloadGestorZip } from "@/lib/gestor-export"
 import { InvoiceBatchDialog, pendingInvoiceSales } from "@/components/invoice-batch-dialog"
 import { useUserRole } from "@/components/auth-guard"
 
@@ -41,35 +37,11 @@ function fmt(n: number) {
 }
 
 
-const barChartConfig = {
-  profit: { label: "Beneficio", color: "#22c55e" },
-} satisfies ChartConfig
-
-// --- AQUÍ ESTÁ LA MAGIA PARA EL GRÁFICO ---
-// Creamos una etiqueta personalizada para el eje X
-const CustomXAxisTick = ({ x, y, payload, data }: any) => {
-  const mesData = data.find((item: any) => item.month === payload.value)
-  const valor = mesData && Number.isFinite(mesData.profit)
-    ? Number(mesData.profit).toFixed(2)
-    : "0.00"
-  const hasNetProfit = mesData?.netProfit !== null && mesData?.netProfit !== undefined && Number.isFinite(Number(mesData.netProfit))
-
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <text x={0} y={0} dy={14} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize={12}>
-        {payload.value}
-      </text>
-      <text x={0} y={0} dy={30} textAnchor="middle" fill="var(--color-foreground)" fontSize={11} fontWeight="600">
-        {valor} €
-      </text>
-      {hasNetProfit && (
-        <text x={0} y={0} dy={44} textAnchor="middle" fill="var(--color-muted-foreground)" fontSize={10} fontStyle="italic" fontWeight="300">
-          Neto: {Number(mesData.netProfit).toFixed(2)} €
-        </text>
-      )}
-    </g>
-  )
-}
+// Los gráficos se descargan aparte. Si no llegan (sin conexión), el resto de la página sigue.
+const NoChart = () => <p className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">No se ha podido cargar el gráfico.</p>
+const chart = (name) => dynamic(() => import("@/components/dashboard-charts").then((m) => m[name]).catch(() => NoChart), { ssr: false })
+const MonthlyProfitChart = chart("MonthlyProfitChart")
+const StockChart = chart("StockChart")
 
 export function Dashboard() {
   // products: solo lo del negocio. Las ventas «No apto» (personales) no cuentan en el
@@ -101,6 +73,7 @@ export function Dashboard() {
     setExporting(true)
     try {
       if (userRole === "admin") {
+        const { downloadGestorZip } = await import("@/lib/gestor-export")
         const r = await downloadGestorZip(products, Number(ivaYear), Number(ivaQuarter), setExportStep)
         notify(
           r.problems
@@ -109,6 +82,7 @@ export function Dashboard() {
           r.problems ? "info" : "success",
         )
       } else {
+        const { downloadQuarterlyExport } = await import("@/lib/quarterly-export")
         await downloadQuarterlyExport(products, Number(ivaYear), Number(ivaQuarter))
       }
     } catch (err) {
@@ -702,23 +676,10 @@ export function Dashboard() {
             </div>
           </CardHeader>
           <CardContent className="px-6 pb-6">
-            <ChartContainer config={barChartConfig} className="h-64 w-full mt-4">
-              <BarChart data={dynamicChartData} barSize={32}>
-                <CartesianGrid vertical={false} stroke="var(--color-border)" strokeDasharray="3 3" opacity={0.5} />
-                {/* Aquí hemos enlazado nuestra etiqueta personalizada */}
-                {/* Hemos añadido height={60} y quitado el dy={10} */}
-                <XAxis 
-                  dataKey="month" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={<CustomXAxisTick data={dynamicChartData} />} 
-                  height={72}
-                />
-                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "var(--color-muted-foreground)" }} tickFormatter={(v) => `${v} €`} dx={-10} />
-                {/* La línea del ChartTooltip que abría el recuadro negro ha sido eliminada */}
-                <Bar dataKey="profit" fill="var(--color-profit)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ChartContainer>
+            {/* Hueco con el alto del gráfico: al llegar, no mueve nada. */}
+            <div className="h-64 w-full mt-4">
+              <MonthlyProfitChart data={dynamicChartData} />
+            </div>
           </CardContent>
         </Card>
 
@@ -729,15 +690,7 @@ export function Dashboard() {
           </CardHeader>
           <CardContent className="px-6 pb-6 flex-1 flex flex-col justify-center gap-6 mt-4">
             <div className="relative w-full h-[180px] flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={stockDistributionData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} paddingAngle={2} dataKey="value" stroke="none">
-                    {stockDistributionData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
+              <StockChart data={stockDistributionData} />
               <div className="absolute flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-3xl font-bold text-foreground leading-none">{totalArticulosChart}</span>
                 <span className="text-[10px] text-muted-foreground mt-1 uppercase tracking-wider">artículos</span>
