@@ -45,6 +45,24 @@ function SheetOverlay({
   )
 }
 
+/**
+ * Con una ficha abierta, Radix pone `pointer-events: none` en <body> y, al heredarse,
+ * se recalculan los estilos de miles de elementos. El contenedor de la aplicación deja
+ * de heredarlo: los clics ya los para el fondo de la ficha, que lo tapa entero.
+ */
+function KeepPageStyles() {
+  React.useLayoutEffect(() => {
+    const root = document.querySelector<HTMLElement>("[data-app-root]")
+    root?.style.setProperty("pointer-events", "auto")
+    return () => {
+      // Si hay otra ficha abierta, lo quitará ella.
+      if (document.querySelectorAll("[data-slot=sheet-content]").length > 1) return
+      root?.style.removeProperty("pointer-events")
+    }
+  }, [])
+  return null
+}
+
 function SheetContent({
   className,
   children,
@@ -73,6 +91,7 @@ function SheetContent({
           props.onInteractOutside?.(event)
         }}
       >
+        <KeepPageStyles />
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close data-slot="sheet-close" asChild>

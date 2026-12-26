@@ -169,6 +169,12 @@
   letter-spacing: -0.02em;
 }
 
+/* El bloqueo del desplazamiento (ventanas y fichas) define esta variable en <body>. Aquí no
+   la usa nadie, pero al heredarse obligaba a recalcular la página entera: se deja fija. */
+body {
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
 /* Destello verde cuando cambia una cifra (por ejemplo, tras una venta). */
 @keyframes flash-ok {
   0% { color: oklch(0.8 0.17 150); text-shadow: 0 0 18px oklch(0.8 0.17 150 / 60%); }

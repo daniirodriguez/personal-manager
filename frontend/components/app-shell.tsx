@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <div ref={rootRef} className="relative isolate min-h-dvh text-foreground">
+    <div ref={rootRef} data-app-root className="relative isolate min-h-dvh text-foreground">
       <MeshBackground />
       <DynamicFavicon />
       <TopBar />
