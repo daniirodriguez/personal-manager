@@ -87,7 +87,8 @@ function SheetContent({
         // Pulsar en un aviso flotante (que va fuera de la ficha) no debe cerrarla.
         onInteractOutside={(event) => {
           const target = event.target as Element | null
-          if (target?.closest?.("[data-feedback-toasts]")) event.preventDefault()
+          // Al cerrar el aviso con su X, el botón pulsado ya no está en la página.
+          if (target?.isConnected === false || target?.closest?.("[data-feedback-toasts]")) event.preventDefault()
           props.onInteractOutside?.(event)
         }}
       >
